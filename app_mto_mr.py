@@ -217,8 +217,8 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
             )
             stok_l_item = 0.0
         else:
-            stok_p_item = stok_len_manual if stok_len_manual > 0 else float(stok_2d_p)
-            stok_l_item = stok_wid_manual if stok_wid_manual > 0 else float(stok_2d_l)
+            stok_p_item = stok_wid_manual if stok_wid_manual > 0 else float(stok_2d_p)
+            stok_l_item = stok_len_manual if stok_len_manual > 0 else float(stok_2d_l)
 
         key = (mode, code, desc, grade, unit, berat, status_match, stok_p_item, stok_l_item)
         if key not in grup:
@@ -345,8 +345,6 @@ with st.sidebar:
         default_stok_2d_p = st.number_input("Plate Width (mm)", value=1800.0, step=100.0)
         default_stok_2d_l = st.number_input("Plate Length (mm)", value=6000.0, step=100.0)
 
-    default_stok_2d_p = st.number_input("Plate Width (mm)", value=p_def, step=100.0)
-    default_stok_2d_l = st.number_input("Plate Length (mm)", value=l_def, step=100.0)
     default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
 
 tab1, tab2, tab3 = st.tabs([
