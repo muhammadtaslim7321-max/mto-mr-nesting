@@ -98,10 +98,23 @@ def baca_bom_partlist(file_upload):
                 "Length (mm)": length,
                 "Width (mm)": lebar,
                 "Qty": qty,
+                "Stok Length (mm)": 0.0,
                 "Remarks": f"{r['PartMark']} | {remarks}".strip(" |"),
             })
 
     return pd.DataFrame(non_grating), pd.DataFrame(grating_vendor)
+
+
+def tentukan_stok_1d(kode_atau_desc, stok_besar, stok_kecil, stok_default, stok_manual=0.0):
+    """Tentukan panjang stok 1D otomatis berdasarkan jenis profil atau input manual."""
+    if stok_manual and stok_manual > 0:
+        return float(stok_manual)
+    teks = str(kode_atau_desc).upper()
+    if any(k in teks for k in ["WF", "H-BEAM", "HBEAM", "UNP", "CNP", "UB", "UC", "IPE", "INP", "CHANNEL"]):
+        return float(stok_besar)
+    if any(k in teks for k in ["UA", "EA", "ANGLE", "SIKU", "PIPE", "CHS", "SHS", "RHS", "HOLLOW", "FLAT", "FB", "ROUND", "RB"]):
+        return float(stok_kecil)
+    return float(stok_default)
 
 
 def nesting_1d(stok_p, kerf, potongan):
@@ -155,7 +168,7 @@ def nesting_2d(stok_p, stok_l, kerf, potongan):
     return sheets
 
 
-def proses_mto_ke_mr(df_mto, db, stok_1d, stok_2d_p, stok_2d_l, kerf):
+def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, stok_2d_p, stok_2d_l, kerf):
     """Fungsi inti untuk memproses tabel MTO/BOM menjadi Rekap MR + Cutting List."""
     grup = {}
     for _, r in df_mto.iterrows():
@@ -163,8 +176,9 @@ def proses_mto_ke_mr(df_mto, db, stok_1d, stok_2d_p, stok_2d_l, kerf):
         grade_mto = str(r.get("Grade", "")).strip() if pd.notna(r.get("Grade", "")) else ""
         mode = str(r.get("Mode", "1D")).strip().upper()
         p_len = float(r["Length (mm)"])
-        p_wid = float(r["Width (mm)"]) if pd.notna(r["Width (mm)"]) else 0.0
+        p_wid = float(r["Width (mm)"]) if pd.notna(r.get("Width (mm)")) else 0.0
         qty = int(float(r["Qty"]))
+        stok_manual = float(r["Stok Length (mm)"]) if pd.notna(r.get("Stok Length (mm)")) else 0.0
         if p_wid > 0:
             mode = "2D"
 
@@ -182,7 +196,11 @@ def proses_mto_ke_mr(df_mto, db, stok_1d, stok_2d_p, stok_2d_l, kerf):
                 code, desc, grade, unit, berat = m["Code"], m["Material Description"], m["Grade"], m["Unit"], m["Berat"]
                 status_match = "✅ OK"
 
-        key = (mode, code, desc, grade, unit, berat, status_match)
+        stok_p_item = tentukan_stok_1d(
+            f"{code} {desc} {kw}", stok_1d_besar, stok_1d_kecil, stok_1d_default, stok_manual
+        ) if mode == "1D" else 0.0
+
+        key = (mode, code, desc, grade, unit, berat, status_match, stok_p_item)
         if key not in grup:
             grup[key] = []
         for _ in range(qty):
@@ -190,15 +208,15 @@ def proses_mto_ke_mr(df_mto, db, stok_1d, stok_2d_p, stok_2d_l, kerf):
 
     mr_rows = []
     cut_rows = []
-    for (mode, code, desc, grade, unit, berat, status_match), items in grup.items():
+    for (mode, code, desc, grade, unit, berat, status_match, stok_p_item), items in grup.items():
         if mode == "1D":
-            batang = nesting_1d(stok_1d, kerf, items)
+            batang = nesting_1d(stok_p_item, kerf, items)
             qty_beli = len(batang)
-            size_txt = f"{stok_1d:g}"
-            tot_wt = (qty_beli * stok_1d / 1000.0) * berat
+            size_txt = f"{stok_p_item:g}"
+            tot_wt = (qty_beli * stok_p_item / 1000.0) * berat
             for i, b in enumerate(batang, 1):
-                sisa = stok_1d - (sum(b) + kerf * max(0, len(b) - 1))
-                cut_rows.append({"Code": code, "Mode": "1D", "Batang/Plat Ke": f"Batang {i}", "Potongan (mm)": ", ".join(f"{x:g}" for x in b), "Sisa (mm)": str(round(sisa, 1))})
+                sisa = stok_p_item - (sum(b) + kerf * max(0, len(b) - 1))
+                cut_rows.append({"Code": code, "Mode": "1D", "Stok (mm)": f"{stok_p_item:g}", "Batang/Plat Ke": f"Batang {i}", "Potongan (mm)": ", ".join(f"{x:g}" for x in b), "Sisa (mm)": str(round(sisa, 1))})
         else:
             sheets = nesting_2d(stok_2d_p, stok_2d_l, kerf, items)
             qty_beli = len(sheets)
@@ -206,7 +224,7 @@ def proses_mto_ke_mr(df_mto, db, stok_1d, stok_2d_p, stok_2d_l, kerf):
             tot_wt = (qty_beli * (stok_2d_p * stok_2d_l) / 1_000_000.0) * berat
             for i, sh in enumerate(sheets, 1):
                 isi = ", ".join(f"{it['p']:g}x{it['l']:g}{'(R)' if it['rotated'] else ''}" for it in sh["items"])
-                cut_rows.append({"Code": code, "Mode": "2D", "Batang/Plat Ke": f"Plat {i}", "Potongan (mm)": isi, "Sisa (mm)": "-"})
+                cut_rows.append({"Code": code, "Mode": "2D", "Stok (mm)": size_txt, "Batang/Plat Ke": f"Plat {i}", "Potongan (mm)": isi, "Sisa (mm)": "-"})
 
         mr_rows.append({
             "Status Match": status_match,
@@ -263,7 +281,9 @@ with st.sidebar:
 
     st.divider()
     st.header("2. Ukuran Stok Default")
-    default_stok_1d = st.number_input("Stok Profil 1D (mm)", value=6000.0, step=1000.0)
+    default_stok_1d_besar = st.number_input("Stok Profil 12m (WF/H-Beam/UNP/UB) (mm)", value=12000.0, step=1000.0)
+    default_stok_1d_kecil = st.number_input("Stok Profil 6m (UA/Angle/Pipe/CHS) (mm)", value=6000.0, step=1000.0)
+    default_stok_1d = st.number_input("Stok Profil 1D Lainnya (mm)", value=6000.0, step=1000.0)
     default_stok_2d_p = st.number_input("Stok Plate Length (mm)", value=1800.0, step=100.0)
     default_stok_2d_l = st.number_input("Stok Plate Width (mm)", value=6000.0, step=100.0)
     default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
@@ -276,10 +296,12 @@ tab1, tab2, tab3 = st.tabs([
 
 with tab1:
     st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)**.")
+    st.caption("Biarkan kolom **Stok Length (mm)** bernilai `0` agar otomatis mengikuti aturan sidebar (UNP/WF = 12000 mm, UA/Pipe = 6000 mm). Isi angka jika ingin override manual.")
     if "mto_df" not in st.session_state:
         st.session_state["mto_df"] = pd.DataFrame([
-            {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Remarks": ""},
-            {"Reff Dwg": "DWG-02", "Code / Keyword": "CHS 10,3", "Grade": "A53-B", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Remarks": ""},
+            {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Stok Length (mm)": 0.0, "Remarks": ""},
+            {"Reff Dwg": "DWG-02", "Code / Keyword": "UNP 100", "Grade": "SS400", "Mode": "1D", "Length (mm)": 3500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Remarks": ""},
+            {"Reff Dwg": "DWG-03", "Code / Keyword": "UA 50x50x5", "Grade": "SS400", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Remarks": ""},
         ])
 
     edited_mto = st.data_editor(
@@ -298,7 +320,9 @@ with tab2:
         else:
             db = st.session_state.get("db", pd.DataFrame())
             df_mr, df_cut = proses_mto_ke_mr(
-                df_mto, db, default_stok_1d, default_stok_2d_p, default_stok_2d_l, default_kerf
+                df_mto, db,
+                default_stok_1d_besar, default_stok_1d_kecil, default_stok_1d,
+                default_stok_2d_p, default_stok_2d_l, default_kerf
             )
             st.session_state["df_mr"] = df_mr
             st.session_state["df_cut"] = df_cut
@@ -365,7 +389,9 @@ with tab3:
             if mr_lama_file is not None and not df_bom_mto.empty:
                 db = st.session_state.get("db", pd.DataFrame())
                 df_bom_mr, _ = proses_mto_ke_mr(
-                    df_bom_mto, db, default_stok_1d, default_stok_2d_p, default_stok_2d_l, default_kerf
+                    df_bom_mto, db,
+                    default_stok_1d_besar, default_stok_1d_kecil, default_stok_1d,
+                    default_stok_2d_p, default_stok_2d_l, default_kerf
                 )
                 df_lama = pd.read_excel(mr_lama_file, engine="openpyxl")
                 kol_code = "Item Code" if "Item Code" in df_lama.columns else ("Code" if "Code" in df_lama.columns else None)
