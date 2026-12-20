@@ -99,6 +99,7 @@ def baca_bom_partlist(file_upload):
                 "Width (mm)": lebar,
                 "Qty": qty,
                 "Stok Length (mm)": 0.0,
+                "Stok Width (mm)": 0.0,
                 "Remarks": f"{r['PartMark']} | {remarks}".strip(" |"),
             })
 
@@ -178,7 +179,8 @@ def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, 
         p_len = float(r["Length (mm)"])
         p_wid = float(r["Width (mm)"]) if pd.notna(r.get("Width (mm)")) else 0.0
         qty = int(float(r["Qty"]))
-        stok_manual = float(r["Stok Length (mm)"]) if pd.notna(r.get("Stok Length (mm)")) else 0.0
+        stok_len_manual = float(r["Stok Length (mm)"]) if pd.notna(r.get("Stok Length (mm)")) else 0.0
+        stok_wid_manual = float(r["Stok Width (mm)"]) if pd.notna(r.get("Stok Width (mm)")) else 0.0
         if p_wid > 0:
             mode = "2D"
 
@@ -196,11 +198,16 @@ def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, 
                 code, desc, grade, unit, berat = m["Code"], m["Material Description"], m["Grade"], m["Unit"], m["Berat"]
                 status_match = "✅ OK"
 
-        stok_p_item = tentukan_stok_1d(
-            f"{code} {desc} {kw}", stok_1d_besar, stok_1d_kecil, stok_1d_default, stok_manual
-        ) if mode == "1D" else 0.0
+        if mode == "1D":
+            stok_p_item = tentukan_stok_1d(
+                f"{code} {desc} {kw}", stok_1d_besar, stok_1d_kecil, stok_1d_default, stok_len_manual
+            )
+            stok_l_item = 0.0
+        else:
+            stok_p_item = stok_len_manual if stok_len_manual > 0 else float(stok_2d_p)
+            stok_l_item = stok_wid_manual if stok_wid_manual > 0 else float(stok_2d_l)
 
-        key = (mode, code, desc, grade, unit, berat, status_match, stok_p_item)
+        key = (mode, code, desc, grade, unit, berat, status_match, stok_p_item, stok_l_item)
         if key not in grup:
             grup[key] = []
         for _ in range(qty):
@@ -208,20 +215,23 @@ def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, 
 
     mr_rows = []
     cut_rows = []
-    for (mode, code, desc, grade, unit, berat, status_match, stok_p_item), items in grup.items():
+    for (mode, code, desc, grade, unit, berat, status_match, stok_p_item, stok_l_item), items in grup.items():
         if mode == "1D":
             batang = nesting_1d(stok_p_item, kerf, items)
             qty_beli = len(batang)
-            size_txt = f"{stok_p_item:g}"
+            len_out = f"{stok_p_item:g}"
+            wid_out = ""
             tot_wt = (qty_beli * stok_p_item / 1000.0) * berat
             for i, b in enumerate(batang, 1):
                 sisa = stok_p_item - (sum(b) + kerf * max(0, len(b) - 1))
-                cut_rows.append({"Code": code, "Mode": "1D", "Stok (mm)": f"{stok_p_item:g}", "Batang/Plat Ke": f"Batang {i}", "Potongan (mm)": ", ".join(f"{x:g}" for x in b), "Sisa (mm)": str(round(sisa, 1))})
+                cut_rows.append({"Code": code, "Mode": "1D", "Stok (mm)": len_out, "Batang/Plat Ke": f"Batang {i}", "Potongan (mm)": ", ".join(f"{x:g}" for x in b), "Sisa (mm)": str(round(sisa, 1))})
         else:
-            sheets = nesting_2d(stok_2d_p, stok_2d_l, kerf, items)
+            sheets = nesting_2d(stok_p_item, stok_l_item, kerf, items)
             qty_beli = len(sheets)
-            size_txt = f"{stok_2d_p:g} x {stok_2d_l:g}"
-            tot_wt = (qty_beli * (stok_2d_p * stok_2d_l) / 1_000_000.0) * berat
+            len_out = f"{stok_l_item:g}"
+            wid_out = f"{stok_p_item:g}"
+            size_txt = f"{stok_p_item:g} x {stok_l_item:g}"
+            tot_wt = (qty_beli * (stok_p_item * stok_l_item) / 1_000_000.0) * berat
             for i, sh in enumerate(sheets, 1):
                 isi = ", ".join(f"{it['p']:g}x{it['l']:g}{'(R)' if it['rotated'] else ''}" for it in sh["items"])
                 cut_rows.append({"Code": code, "Mode": "2D", "Stok (mm)": size_txt, "Batang/Plat Ke": f"Plat {i}", "Potongan (mm)": isi, "Sisa (mm)": "-"})
@@ -229,7 +239,8 @@ def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, 
         mr_rows.append({
             "Status Match": status_match,
             "Item Code": code,
-            "Size (mm)": size_txt,
+            "Length (mm)": len_out,
+            "Width (mm)": wid_out,
             "Qty.": qty_beli,
             "Unit": unit,
             "Grade": grade,
@@ -284,8 +295,23 @@ with st.sidebar:
     default_stok_1d_besar = st.number_input("Ukuran Standart Profil 12m (WF/H-Beam/UNP/UB) (mm)", value=12000.0, step=1000.0)
     default_stok_1d_kecil = st.number_input("Ukuran Standart Profil 6m (UA/Angle/Pipe/CHS) (mm)", value=6000.0, step=1000.0)
     default_stok_1d = st.number_input("Ukuran Standart Profil 1D Lainnya (mm)", value=6000.0, step=1000.0)
-    default_stok_2d_p = st.number_input("Ukuran Standart Plate Length (mm)", value=1800.0, step=100.0)
-    default_stok_2d_l = st.number_input("Ukuran Standart Plate Width (mm)", value=6000.0, step=100.0)
+
+    opsi_plate = st.selectbox(
+        "Ukuran Standart Plate Default (2D)",
+        ["1800 x 6000", "1829 x 6029", "1800 x 12000", "Custom"],
+        index=0,
+    )
+    if opsi_plate == "1800 x 6000":
+        p_def, l_def = 1800.0, 6000.0
+    elif opsi_plate == "1829 x 6029":
+        p_def, l_def = 1829.0, 6029.0
+    elif opsi_plate == "1800 x 12000":
+        p_def, l_def = 1800.0, 12000.0
+    else:
+        p_def, l_def = 1800.0, 6000.0
+
+    default_stok_2d_p = st.number_input("Ukuran Standart Plate Width (mm)", value=p_def, step=100.0)
+    default_stok_2d_l = st.number_input("Ukuran Standart Plate Length (mm)", value=l_def, step=100.0)
     default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
 
 tab1, tab2, tab3 = st.tabs([
@@ -296,12 +322,12 @@ tab1, tab2, tab3 = st.tabs([
 
 with tab1:
     st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)**.")
-    st.caption("Biarkan kolom **Stok Length (mm)** bernilai `0` agar otomatis mengikuti aturan sidebar (UNP/WF = 12000 mm, UA/Pipe = 6000 mm). Isi angka jika ingin override manual.")
+    st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan sidebar. Isi angka jika ada plate khusus (misal `1829` & `6029` atau `1800` & `12000`).")
     if "mto_df" not in st.session_state:
         st.session_state["mto_df"] = pd.DataFrame([
-            {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Stok Length (mm)": 0.0, "Remarks": ""},
-            {"Reff Dwg": "DWG-02", "Code / Keyword": "UNP 100", "Grade": "SS400", "Mode": "1D", "Length (mm)": 3500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Remarks": ""},
-            {"Reff Dwg": "DWG-03", "Code / Keyword": "UA 50x50x5", "Grade": "SS400", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Remarks": ""},
+            {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
+            {"Reff Dwg": "DWG-02", "Code / Keyword": "UNP 100", "Grade": "SS400", "Mode": "1D", "Length (mm)": 3500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
+            {"Reff Dwg": "DWG-03", "Code / Keyword": "UA 50x50x5", "Grade": "SS400", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
         ])
 
     with st.form("form_input_mto"):
@@ -339,7 +365,7 @@ with tab2:
 
     if "df_mr" in st.session_state:
         st.subheader("Rekap Siap Copy ke Template MR Kantor")
-        st.caption("Urutan kolom utama (Item Code, Size, Qty.) ditaruh di depan agar gampang langsung di-copy ke Excel MR kantor yang pakai VLOOKUP.")
+        st.caption("Kolom Length (mm) & Width (mm) sudah dipisah agar langsung siap di-copy-paste ke template MR Excel kantor tanpa edit manual.")
         st.dataframe(st.session_state["df_mr"], use_container_width=True, hide_index=True)
 
         excel_bytes = buat_excel_rekap(st.session_state["df_mr"], st.session_state["df_cut"])
