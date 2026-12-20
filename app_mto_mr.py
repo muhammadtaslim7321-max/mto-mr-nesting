@@ -181,3 +181,228 @@ def proses_mto_ke_mr(df_mto, db, stok_1d, stok_2d_p, stok_2d_l, kerf):
                 m = cocok.iloc[0]
                 code, desc, grade, unit, berat = m["Code"], m["Material Description"], m["Grade"], m["Unit"], m["Berat"]
                 status_match = "✅ OK"
+
+        key = (mode, code, desc, grade, unit, berat, status_match)
+        if key not in grup:
+            grup[key] = []
+        for _ in range(qty):
+            grup[key].append((p_len, p_wid) if mode == "2D" else p_len)
+
+    mr_rows = []
+    cut_rows = []
+    for (mode, code, desc, grade, unit, berat, status_match), items in grup.items():
+        if mode == "1D":
+            batang = nesting_1d(stok_1d, kerf, items)
+            qty_beli = len(batang)
+            size_txt = f"{stok_1d:g}"
+            tot_wt = (qty_beli * stok_1d / 1000.0) * berat
+            for i, b in enumerate(batang, 1):
+                sisa = stok_1d - (sum(b) + kerf * max(0, len(b) - 1))
+                cut_rows.append({"Code": code, "Mode": "1D", "Batang/Plat Ke": f"Batang {i}", "Potongan (mm)": ", ".join(f"{x:g}" for x in b), "Sisa (mm)": str(round(sisa, 1))})
+        else:
+            sheets = nesting_2d(stok_2d_p, stok_2d_l, kerf, items)
+            qty_beli = len(sheets)
+            size_txt = f"{stok_2d_p:g} x {stok_2d_l:g}"
+            tot_wt = (qty_beli * (stok_2d_p * stok_2d_l) / 1_000_000.0) * berat
+            for i, sh in enumerate(sheets, 1):
+                isi = ", ".join(f"{it['p']:g}x{it['l']:g}{'(R)' if it['rotated'] else ''}" for it in sh["items"])
+                cut_rows.append({"Code": code, "Mode": "2D", "Batang/Plat Ke": f"Plat {i}", "Potongan (mm)": isi, "Sisa (mm)": "-"})
+
+        mr_rows.append({
+            "Status Match": status_match,
+            "Item Code": code,
+            "Size (mm)": size_txt,
+            "Qty.": qty_beli,
+            "Unit": unit,
+            "Grade": grade,
+            "Material Description": desc,
+            "Total Weight (kg)": round(tot_wt, 2),
+        })
+
+    return pd.DataFrame(mr_rows), pd.DataFrame(cut_rows)
+
+
+def buat_excel_rekap(df_mr, df_cut):
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        df_mr.to_excel(writer, sheet_name="Rekap MR (Siap Copy)", index=False)
+        df_cut.to_excel(writer, sheet_name="Cutting List", index=False)
+    buf.seek(0)
+    return buf
+
+
+def buat_excel_grating(df_grating):
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        df_grating.to_excel(writer, sheet_name="Detail Grating Vendor", index=False)
+        rekap = df_grating.groupby(["Description", "Grade"], as_index=False).agg(
+            Total_Qty=("Qty", "sum"),
+            Total_Area_m2=("S/Area (m2)", "sum"),
+            Total_Weight_kg=("T Weight (kg)", "sum"),
+        )
+        rekap.to_excel(writer, sheet_name="Summary Grating", index=False)
+    buf.seek(0)
+    return buf
+
+
+# =========================================================
+# BAGIAN 2: ANTARMUKA WEB (3 TAB RINGKAS)
+# =========================================================
+
+st.title("MTO → Nesting → Rekap Siap Input MR")
+st.caption("Hitung kebutuhan batang/lembar, deteksi Item Code otomatis, dan rekonsiliasi BOM Baru vs MR Lama.")
+
+with st.sidebar:
+    st.header("1. Database Material")
+    db_file = st.file_uploader("Upload Database Excel (.xlsx)", type=["xlsx", "xlsm"])
+    if db_file is not None:
+        st.session_state["db"] = baca_database(db_file)
+        st.success(f"{len(st.session_state['db'])} material dimuat.")
+    elif "db" not in st.session_state:
+        st.info("Upload database material agar Item Code, Grade, dan Berat otomatis tertarik.")
+
+    st.divider()
+    st.header("2. Ukuran Stok Default")
+    default_stok_1d = st.number_input("Stok Profil 1D (mm)", value=6000.0, step=1000.0)
+    default_stok_2d_p = st.number_input("Stok Plate Length (mm)", value=1800.0, step=100.0)
+    default_stok_2d_l = st.number_input("Stok Plate Width (mm)", value=6000.0, step=100.0)
+    default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
+
+tab1, tab2, tab3 = st.tabs([
+    "📝 1. Input MTO",
+    "⚙️ 2. Hasil Nesting & Rekap MR",
+    "🔄 3. Sinkronisasi BOM & Rekonsiliasi",
+])
+
+with tab1:
+    st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)**.")
+    if "mto_df" not in st.session_state:
+        st.session_state["mto_df"] = pd.DataFrame([
+            {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Remarks": ""},
+            {"Reff Dwg": "DWG-02", "Code / Keyword": "CHS 10,3", "Grade": "A53-B", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Remarks": ""},
+        ])
+
+    edited_mto = st.data_editor(
+        st.session_state["mto_df"],
+        num_rows="dynamic",
+        use_container_width=True,
+        hide_index=True,
+    )
+    st.session_state["mto_df"] = edited_mto
+
+with tab2:
+    if st.button("🚀 Proses Nesting & Hitung Kebutuhan", type="primary"):
+        df_mto = st.session_state["mto_df"].dropna(subset=["Code / Keyword", "Length (mm)", "Qty"]).copy()
+        if df_mto.empty:
+            st.warning("Tabel MTO masih kosong.")
+        else:
+            db = st.session_state.get("db", pd.DataFrame())
+            df_mr, df_cut = proses_mto_ke_mr(
+                df_mto, db, default_stok_1d, default_stok_2d_p, default_stok_2d_l, default_kerf
+            )
+            st.session_state["df_mr"] = df_mr
+            st.session_state["df_cut"] = df_cut
+            jml_cek = int((df_mr["Status Match"] == "⚠️ CEK MANUAL").sum())
+            if jml_cek > 0:
+                st.warning(f"Selesai! Dihasilkan {len(df_mr)} item. Ada **{jml_cek} item** bertanda **⚠️ CEK MANUAL** (belum cocok persis di database).")
+            else:
+                st.success(f"Selesai! Semua {len(df_mr)} item cocok dengan database (✅ OK).")
+
+    if "df_mr" in st.session_state:
+        st.subheader("Rekap Siap Copy ke Template MR Kantor")
+        st.caption("Urutan kolom utama (Item Code, Size, Qty.) ditaruh di depan agar gampang langsung di-copy ke Excel MR kantor yang pakai VLOOKUP.")
+        st.dataframe(st.session_state["df_mr"], use_container_width=True, hide_index=True)
+
+        excel_bytes = buat_excel_rekap(st.session_state["df_mr"], st.session_state["df_cut"])
+        st.download_button(
+            label="📥 Download Rekap & Cutting List (.xlsx)",
+            data=excel_bytes,
+            file_name="Rekap_Nesting_MR.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+        with st.expander("Lihat Detail Cutting List"):
+            st.dataframe(st.session_state["df_cut"], use_container_width=True, hide_index=True)
+
+with tab3:
+    st.subheader("1. Upload & Pisahkan BOM Otomatis (Non-Grating vs Grating Vendor)")
+    bom_file = st.file_uploader("Upload file BOM Excel (.xls / .xlsx)", type=["xls", "xlsx", "xlsm"], key="bom_uploader")
+    if bom_file is not None:
+        try:
+            df_bom_mto, df_grating = baca_bom_partlist(bom_file)
+            st.success(f"BOM terbaca: **{len(df_bom_mto)} baris Non-Grating (Workshop)** & **{len(df_grating)} baris Grating (Vendor)**.")
+
+            col_a, col_b = st.columns(2)
+            with col_a:
+                st.markdown("### A. Material Fabrikasi (Non-Grating)")
+                st.dataframe(df_bom_mto.head(15), use_container_width=True, hide_index=True)
+                if st.button("➡️ Kirim Non-Grating ke Tab 1 (MTO)", type="primary"):
+                    st.session_state["mto_df"] = df_bom_mto
+                    st.success("Berhasil dikirim! Silakan buka Tab 1 untuk cek atau langsung Tab 2 untuk Proses Nesting.")
+
+            with col_b:
+                st.markdown("### B. Grating (Khusus Vendor)")
+                if not df_grating.empty:
+                    tot_qty = int(df_grating["Qty"].sum())
+                    tot_area = df_grating["S/Area (m2)"].sum()
+                    tot_wt = df_grating["T Weight (kg)"].sum()
+                    st.info(f"Total Panel: **{tot_qty} pcs** | Total Luas: **{tot_area:.2f} m²** | Total Berat: **{tot_wt:.2f} kg**")
+                    st.dataframe(df_grating.head(15), use_container_width=True, hide_index=True)
+                    grating_bytes = buat_excel_grating(df_grating)
+                    st.download_button(
+                        label="📥 Download Excel Khusus Vendor Grating",
+                        data=grating_bytes,
+                        file_name="Rekap_Grating_Vendor.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                else:
+                    st.write("Tidak ada item grating yang terdeteksi di BOM ini.")
+
+            st.divider()
+            st.subheader("2. Rekonsiliasi: BOM Baru vs MR Lama")
+            st.caption("Upload file rekap MR Lama (.xlsx hasil download Tab 2 sebelumnya, atau Excel yang punya kolom 'Item Code' dan 'Qty.').")
+            mr_lama_file = st.file_uploader("Upload Rekap MR Lama (.xlsx)", type=["xlsx", "xlsm"], key="mr_lama_uploader")
+            if mr_lama_file is not None and not df_bom_mto.empty:
+                db = st.session_state.get("db", pd.DataFrame())
+                df_bom_mr, _ = proses_mto_ke_mr(
+                    df_bom_mto, db, default_stok_1d, default_stok_2d_p, default_stok_2d_l, default_kerf
+                )
+                df_lama = pd.read_excel(mr_lama_file, engine="openpyxl")
+                kol_code = "Item Code" if "Item Code" in df_lama.columns else ("Code" if "Code" in df_lama.columns else None)
+                kol_qty = "Qty." if "Qty." in df_lama.columns else ("Qty" if "Qty" in df_lama.columns else None)
+
+                if kol_code and kol_qty:
+                    lama_grp = df_lama.groupby(kol_code, as_index=False)[kol_qty].sum().rename(
+                        columns={kol_code: "Item Code", kol_qty: "Qty MR Lama"}
+                    )
+                    bom_grp = df_bom_mr.groupby(["Item Code", "Grade", "Unit"], as_index=False)["Qty."].sum().rename(
+                        columns={"Qty.": "Qty Kebutuhan BOM"}
+                    )
+                    banding = pd.merge(bom_grp, lama_grp, on="Item Code", how="outer")
+                    banding["Qty Kebutuhan BOM"] = banding["Qty Kebutuhan BOM"].fillna(0).astype(int)
+                    banding["Qty MR Lama"] = banding["Qty MR Lama"].fillna(0).astype(int)
+                    banding["Selisih (BOM - MR)"] = banding["Qty Kebutuhan BOM"] - banding["Qty MR Lama"]
+
+                    def status_selisih(s):
+                        if s > 0:
+                            return "⚠️ KURANG (Buat MR Tambahan)"
+                        elif s < 0:
+                            return "ℹ️ LEBIH (Stok / Evaluasi)"
+                        return "✅ OK"
+
+                    banding["Status"] = banding["Selisih (BOM - MR)"].apply(status_selisih)
+                    st.dataframe(banding, use_container_width=True, hide_index=True)
+
+                    buf_rek = io.BytesIO()
+                    banding.to_excel(buf_rek, index=False, engine="openpyxl")
+                    buf_rek.seek(0)
+                    st.download_button(
+                        label="📥 Download Hasil Rekonsiliasi (.xlsx)",
+                        data=buf_rek,
+                        file_name="Rekonsiliasi_BOM_vs_MR.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                else:
+                    st.error("File MR Lama harus memiliki kolom 'Item Code' (atau 'Code') dan 'Qty.' (atau 'Qty').")
+        except Exception as e:
+            st.error(f"Gagal membaca BOM: {e}\nPastikan sheet bernama 'Part list' dan library xlrd sudah terpasang.")
