@@ -304,13 +304,18 @@ with tab1:
             {"Reff Dwg": "DWG-03", "Code / Keyword": "UA 50x50x5", "Grade": "SS400", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Remarks": ""},
         ])
 
-    edited_mto = st.data_editor(
-        st.session_state["mto_df"],
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-    )
-    st.session_state["mto_df"] = edited_mto
+    with st.form("form_input_mto"):
+        edited_mto = st.data_editor(
+            st.session_state["mto_df"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="editor_mto",
+        )
+        simpan_mto = st.form_submit_button("💾 Simpan Perubahan Tabel MTO", type="primary")
+        if simpan_mto:
+            st.session_state["mto_df"] = edited_mto
+            st.success("Perubahan tabel MTO berhasil disimpan! Silakan lanjut ke Tab 2.")
 
 with tab2:
     if st.button("🚀 Proses Nesting & Hitung Kebutuhan", type="primary"):
