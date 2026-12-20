@@ -280,12 +280,12 @@ with st.sidebar:
         st.info("Upload database material agar Item Code, Grade, dan Berat otomatis tertarik.")
 
     st.divider()
-    st.header("2. Ukuran Stok Default")
-    default_stok_1d_besar = st.number_input("Stok Profil 12m (WF/H-Beam/UNP/UB) (mm)", value=12000.0, step=1000.0)
-    default_stok_1d_kecil = st.number_input("Stok Profil 6m (UA/Angle/Pipe/CHS) (mm)", value=6000.0, step=1000.0)
-    default_stok_1d = st.number_input("Stok Profil 1D Lainnya (mm)", value=6000.0, step=1000.0)
-    default_stok_2d_p = st.number_input("Stok Plate Length (mm)", value=1800.0, step=100.0)
-    default_stok_2d_l = st.number_input("Stok Plate Width (mm)", value=6000.0, step=100.0)
+    st.header("2. Ukuran Standart")
+    default_stok_1d_besar = st.number_input("Ukuran Standart Profil 12m (WF/H-Beam/UNP/UB) (mm)", value=12000.0, step=1000.0)
+    default_stok_1d_kecil = st.number_input("Ukuran Standart Profil 6m (UA/Angle/Pipe/CHS) (mm)", value=6000.0, step=1000.0)
+    default_stok_1d = st.number_input("Ukuran Standart Profil 1D Lainnya (mm)", value=6000.0, step=1000.0)
+    default_stok_2d_p = st.number_input("Ukuran Standart Plate Length (mm)", value=1800.0, step=100.0)
+    default_stok_2d_l = st.number_input("Ukuran Standart Plate Width (mm)", value=6000.0, step=100.0)
     default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
 
 tab1, tab2, tab3 = st.tabs([
