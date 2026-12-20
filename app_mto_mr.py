@@ -399,7 +399,6 @@ with tab2:
 
     if "df_mr" in st.session_state:
         st.subheader("Rekap Siap Copy ke Template MR Kantor")
-        st.caption("Kolom Length (mm) & Width (mm) sudah dipisah agar langsung siap di-copy-paste ke template MR Excel kantor tanpa edit manual.")
         st.dataframe(st.session_state["df_mr"], use_container_width=True, hide_index=True)
 
         excel_bytes = buat_excel_rekap(st.session_state["df_mr"], st.session_state["df_cut"])
