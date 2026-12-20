@@ -336,13 +336,14 @@ with st.sidebar:
         index=0,
     )
     if opsi_plate == "1800 x 6000":
-        p_def, l_def = 1800.0, 6000.0
+        default_stok_2d_p, default_stok_2d_l = 1800.0, 6000.0
     elif opsi_plate == "1829 x 6029":
-        p_def, l_def = 1829.0, 6029.0
+        default_stok_2d_p, default_stok_2d_l = 1829.0, 6029.0
     elif opsi_plate == "1800 x 12000":
-        p_def, l_def = 1800.0, 12000.0
+        default_stok_2d_p, default_stok_2d_l = 1800.0, 12000.0
     else:
-        p_def, l_def = 1800.0, 6000.0
+        default_stok_2d_p = st.number_input("Plate Width (mm)", value=1800.0, step=100.0)
+        default_stok_2d_l = st.number_input("Plate Length (mm)", value=6000.0, step=100.0)
 
     default_stok_2d_p = st.number_input("Plate Width (mm)", value=p_def, step=100.0)
     default_stok_2d_l = st.number_input("Plate Length (mm)", value=l_def, step=100.0)
