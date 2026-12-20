@@ -106,15 +106,17 @@ def baca_bom_partlist(file_upload):
     return pd.DataFrame(non_grating), pd.DataFrame(grating_vendor)
 
 
-def tentukan_stok_1d(kode_atau_desc, stok_besar, stok_kecil, stok_default, stok_manual=0.0):
-    """Tentukan panjang stok 1D otomatis berdasarkan jenis profil atau input manual."""
+def tentukan_stok_1d(kode_atau_desc, df_rules_1d, stok_default, stok_manual=0.0):
+    """Tentukan panjang stok 1D berdasarkan input manual atau tabel list custom."""
     if stok_manual and stok_manual > 0:
         return float(stok_manual)
     teks = str(kode_atau_desc).upper()
-    if any(k in teks for k in ["WF", "H-BEAM", "HBEAM", "UNP", "CNP", "UB", "UC", "IPE", "INP", "CHANNEL"]):
-        return float(stok_besar)
-    if any(k in teks for k in ["UA", "EA", "ANGLE", "SIKU", "PIPE", "CHS", "SHS", "RHS", "HOLLOW", "FLAT", "FB", "ROUND", "RB"]):
-        return float(stok_kecil)
+    if df_rules_1d is not None and not df_rules_1d.empty:
+        for _, rule in df_rules_1d.iterrows():
+            kw = str(rule.get("Keyword Profil", "")).strip().upper()
+            panjang = rule.get("Panjang (mm)", 0)
+            if kw and kw in teks and pd.notna(panjang) and float(panjang) > 0:
+                return float(panjang)
     return float(stok_default)
 
 
@@ -169,7 +171,7 @@ def nesting_2d(stok_p, stok_l, kerf, potongan):
     return sheets
 
 
-def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, stok_2d_p, stok_2d_l, kerf):
+def proses_mto_ke_mr(df_mto, db, df_rules_1d, stok_1d_default, stok_2d_p, stok_2d_l, kerf):
     """Fungsi inti untuk memproses tabel MTO/BOM menjadi Rekap MR + Cutting List."""
     grup = {}
     for _, r in df_mto.iterrows():
@@ -200,7 +202,7 @@ def proses_mto_ke_mr(df_mto, db, stok_1d_besar, stok_1d_kecil, stok_1d_default, 
 
         if mode == "1D":
             stok_p_item = tentukan_stok_1d(
-                f"{code} {desc} {kw}", stok_1d_besar, stok_1d_kecil, stok_1d_default, stok_len_manual
+                f"{code} {desc} {kw}", df_rules_1d, stok_1d_default, stok_len_manual
             )
             stok_l_item = 0.0
         else:
@@ -292,9 +294,34 @@ with st.sidebar:
 
     st.divider()
     st.header("2. Ukuran Standart")
-    default_stok_1d_besar = st.number_input("Ukuran Standart Profil 12m (WF/H-Beam/UNP/UB) (mm)", value=12000.0, step=1000.0)
-    default_stok_1d_kecil = st.number_input("Ukuran Standart Profil 6m (UA/Angle/Pipe/CHS) (mm)", value=6000.0, step=1000.0)
-    default_stok_1d = st.number_input("Ukuran Standart Profil 1D Lainnya (mm)", value=6000.0, step=1000.0)
+
+    # Daftar custom 1D di dalam expander agar sidebar tetap rapi
+    if "rules_1d" not in st.session_state:
+        st.session_state["rules_1d"] = pd.DataFrame([
+            {"Keyword Profil": "WF", "Panjang (mm)": 12000.0},
+            {"Keyword Profil": "H-BEAM", "Panjang (mm)": 12000.0},
+            {"Keyword Profil": "UNP", "Panjang (mm)": 12000.0},
+            {"Keyword Profil": "UB", "Panjang (mm)": 12000.0},
+            {"Keyword Profil": "UC", "Panjang (mm)": 12000.0},
+            {"Keyword Profil": "CNP", "Panjang (mm)": 6000.0},
+            {"Keyword Profil": "UA", "Panjang (mm)": 6000.0},
+            {"Keyword Profil": "PIPE", "Panjang (mm)": 6000.0},
+            {"Keyword Profil": "CHS", "Panjang (mm)": 6000.0},
+            {"Keyword Profil": "SHS", "Panjang (mm)": 6000.0},
+        ])
+
+    with st.expander("📋 Atur List Custom 1D (Klik untuk edit)", expanded=False):
+        st.caption("Tambah/ubah panjang standart per jenis profil.")
+        edited_rules = st.data_editor(
+            st.session_state["rules_1d"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="editor_rules_1d",
+        )
+        st.session_state["rules_1d"] = edited_rules
+
+    default_stok_1d = st.number_input("Default 1D Lainnya (mm)", value=6000.0, step=1000.0)
 
     opsi_plate = st.selectbox(
         "Ukuran Standart Plate Default (2D)",
@@ -310,8 +337,8 @@ with st.sidebar:
     else:
         p_def, l_def = 1800.0, 6000.0
 
-    default_stok_2d_p = st.number_input("Ukuran Standart Plate Width (mm)", value=p_def, step=100.0)
-    default_stok_2d_l = st.number_input("Ukuran Standart Plate Length (mm)", value=l_def, step=100.0)
+    default_stok_2d_p = st.number_input("Plate Width (mm)", value=p_def, step=100.0)
+    default_stok_2d_l = st.number_input("Plate Length (mm)", value=l_def, step=100.0)
     default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
 
 tab1, tab2, tab3 = st.tabs([
@@ -322,7 +349,7 @@ tab1, tab2, tab3 = st.tabs([
 
 with tab1:
     st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)**.")
-    st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan sidebar. Isi angka jika ada plate khusus (misal `1829` & `6029` atau `1800` & `12000`).")
+    st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan sidebar. Isi angka jika ada ukuran khusus di luar daftar.")
     if "mto_df" not in st.session_state:
         st.session_state["mto_df"] = pd.DataFrame([
             {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
@@ -352,7 +379,7 @@ with tab2:
             db = st.session_state.get("db", pd.DataFrame())
             df_mr, df_cut = proses_mto_ke_mr(
                 df_mto, db,
-                default_stok_1d_besar, default_stok_1d_kecil, default_stok_1d,
+                st.session_state["rules_1d"], default_stok_1d,
                 default_stok_2d_p, default_stok_2d_l, default_kerf
             )
             st.session_state["df_mr"] = df_mr
@@ -421,7 +448,7 @@ with tab3:
                 db = st.session_state.get("db", pd.DataFrame())
                 df_bom_mr, _ = proses_mto_ke_mr(
                     df_bom_mto, db,
-                    default_stok_1d_besar, default_stok_1d_kecil, default_stok_1d,
+                    st.session_state["rules_1d"], default_stok_1d,
                     default_stok_2d_p, default_stok_2d_l, default_kerf
                 )
                 df_lama = pd.read_excel(mr_lama_file, engine="openpyxl")
