@@ -295,7 +295,7 @@ with st.sidebar:
     st.divider()
     st.header("2. Ukuran Standart")
 
-    # Daftar custom 1D di dalam expander agar sidebar tetap rapi
+    # Daftar custom 1D di dalam expander + st.form agar tidak ke-refresh saat edit
     if "rules_1d" not in st.session_state:
         st.session_state["rules_1d"] = pd.DataFrame([
             {"Keyword Profil": "WF", "Panjang (mm)": 12000.0},
@@ -311,15 +311,19 @@ with st.sidebar:
         ])
 
     with st.expander("📋 Atur List Custom 1D (Klik untuk edit)", expanded=False):
-        st.caption("Tambah/ubah panjang standart per jenis profil.")
-        edited_rules = st.data_editor(
-            st.session_state["rules_1d"],
-            num_rows="dynamic",
-            use_container_width=True,
-            hide_index=True,
-            key="editor_rules_1d",
-        )
-        st.session_state["rules_1d"] = edited_rules
+        st.caption("Tambah/ubah panjang standart per jenis profil, lalu klik **Simpan List 1D**.")
+        with st.form("form_rules_1d"):
+            edited_rules = st.data_editor(
+                st.session_state["rules_1d"],
+                num_rows="dynamic",
+                use_container_width=True,
+                hide_index=True,
+                key="editor_rules_1d",
+            )
+            simpan_rules = st.form_submit_button("💾 Simpan List 1D", type="primary")
+            if simpan_rules:
+                st.session_state["rules_1d"] = edited_rules
+                st.success("List custom 1D disimpan!")
 
     default_stok_1d = st.number_input("Default 1D Lainnya (mm)", value=6000.0, step=1000.0)
 
