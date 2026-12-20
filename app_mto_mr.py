@@ -42,10 +42,7 @@ def baca_database(file_upload):
 
 
 def baca_bom_partlist(file_upload):
-    """Baca BOM Excel format EMI/Tekla (sheet 'Part list', header di baris 10).
-    
-    Mengembalikan tuple: (df_non_grating, df_grating_vendor)
-    """
+    """Baca BOM Excel format EMI/Tekla (sheet 'Part list', header di baris 10)."""
     df_raw = pd.read_excel(file_upload, sheet_name="Part list", skiprows=9)
     df_valid = df_raw.dropna(subset=["PartMark", "Description"]).copy()
     df_valid = df_valid[pd.to_numeric(df_valid["S/N"], errors="coerce").notna()]
@@ -63,7 +60,6 @@ def baca_bom_partlist(file_upload):
         t_weight = float(r["T Weight"]) if pd.notna(r["T Weight"]) else 0.0
         remarks = str(r["Remarks"]).strip() if pd.notna(r["Remarks"]) else ""
 
-        # Pisahkan Grating (WB...) untuk vendor
         is_grating = ("wb" in grade.lower()) or ("grating" in desc.lower())
 
         if is_grating:
@@ -106,17 +102,32 @@ def baca_bom_partlist(file_upload):
     return pd.DataFrame(non_grating), pd.DataFrame(grating_vendor)
 
 
-def tentukan_stok_1d(kode_atau_desc, df_rules_1d, stok_default, stok_manual=0.0):
-    """Tentukan panjang stok 1D berdasarkan input manual atau tabel list custom."""
+def parse_rules_1d(teks_rules):
+    """Ubah teks 'PROFIL = PANJANG' menjadi list tuple (KEYWORD, PANJANG)."""
+    rules = []
+    for baris in teks_rules.splitlines():
+        baris = baris.strip()
+        if not baris or "=" not in baris:
+            continue
+        kiri, kanan = baris.split("=", 1)
+        kw = kiri.strip().upper()
+        try:
+            panjang = float(kanan.strip().replace(",", "."))
+            if kw and panjang > 0:
+                rules.append((kw, panjang))
+        except ValueError:
+            continue
+    return rules
+
+
+def tentukan_stok_1d(kode_atau_desc, rules_1d, stok_default, stok_manual=0.0):
+    """Tentukan panjang stok 1D berdasarkan input manual atau list custom."""
     if stok_manual and stok_manual > 0:
         return float(stok_manual)
     teks = str(kode_atau_desc).upper()
-    if df_rules_1d is not None and not df_rules_1d.empty:
-        for _, rule in df_rules_1d.iterrows():
-            kw = str(rule.get("Keyword Profil", "")).strip().upper()
-            panjang = rule.get("Panjang (mm)", 0)
-            if kw and kw in teks and pd.notna(panjang) and float(panjang) > 0:
-                return float(panjang)
+    for kw, panjang in rules_1d:
+        if kw in teks:
+            return float(panjang)
     return float(stok_default)
 
 
@@ -171,7 +182,7 @@ def nesting_2d(stok_p, stok_l, kerf, potongan):
     return sheets
 
 
-def proses_mto_ke_mr(df_mto, db, df_rules_1d, stok_1d_default, stok_2d_p, stok_2d_l, kerf):
+def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l, kerf):
     """Fungsi inti untuk memproses tabel MTO/BOM menjadi Rekap MR + Cutting List."""
     grup = {}
     for _, r in df_mto.iterrows():
@@ -202,7 +213,7 @@ def proses_mto_ke_mr(df_mto, db, df_rules_1d, stok_1d_default, stok_2d_p, stok_2
 
         if mode == "1D":
             stok_p_item = tentukan_stok_1d(
-                f"{code} {desc} {kw}", df_rules_1d, stok_1d_default, stok_len_manual
+                f"{code} {desc} {kw}", rules_1d, stok_1d_default, stok_len_manual
             )
             stok_l_item = 0.0
         else:
@@ -283,6 +294,17 @@ def buat_excel_grating(df_grating):
 st.title("MTO → Nesting → Rekap Siap Input MR")
 st.caption("Hitung kebutuhan batang/lembar, deteksi Item Code otomatis, dan rekonsiliasi BOM Baru vs MR Lama.")
 
+DEFAULT_RULES_1D_TEXT = """WF = 12000
+H-BEAM = 12000
+UNP = 12000
+UB = 12000
+UC = 12000
+CNP = 6000
+UA = 6000
+PIPE = 6000
+CHS = 6000
+SHS = 6000"""
+
 with st.sidebar:
     st.header("1. Database Material")
     db_file = st.file_uploader("Upload Database Excel (.xlsx)", type=["xlsx", "xlsm"])
@@ -295,35 +317,16 @@ with st.sidebar:
     st.divider()
     st.header("2. Ukuran Standart")
 
-    # Daftar custom 1D di dalam expander + st.form agar tidak ke-refresh saat edit
-    if "rules_1d" not in st.session_state:
-        st.session_state["rules_1d"] = pd.DataFrame([
-            {"Keyword Profil": "WF", "Panjang (mm)": 12000.0},
-            {"Keyword Profil": "H-BEAM", "Panjang (mm)": 12000.0},
-            {"Keyword Profil": "UNP", "Panjang (mm)": 12000.0},
-            {"Keyword Profil": "UB", "Panjang (mm)": 12000.0},
-            {"Keyword Profil": "UC", "Panjang (mm)": 12000.0},
-            {"Keyword Profil": "CNP", "Panjang (mm)": 6000.0},
-            {"Keyword Profil": "UA", "Panjang (mm)": 6000.0},
-            {"Keyword Profil": "PIPE", "Panjang (mm)": 6000.0},
-            {"Keyword Profil": "CHS", "Panjang (mm)": 6000.0},
-            {"Keyword Profil": "SHS", "Panjang (mm)": 6000.0},
-        ])
-
     with st.expander("📋 Atur List Custom 1D (Klik untuk edit)", expanded=False):
-        st.caption("Tambah/ubah panjang standart per jenis profil, lalu klik **Simpan List 1D**.")
-        with st.form("form_rules_1d"):
-            edited_rules = st.data_editor(
-                st.session_state["rules_1d"],
-                num_rows="dynamic",
-                use_container_width=True,
-                hide_index=True,
-                key="editor_rules_1d",
-            )
-            simpan_rules = st.form_submit_button("💾 Simpan List 1D", type="primary")
-            if simpan_rules:
-                st.session_state["rules_1d"] = edited_rules
-                st.success("List custom 1D disimpan!")
+        st.caption("Format: `PROFIL = PANJANG` (satu per baris). Tidak akan hilang saat pindah tab.")
+        rules_1d_text = st.text_area(
+            "Daftar Ukuran Standart 1D",
+            value=DEFAULT_RULES_1D_TEXT,
+            height=220,
+            key="rules_1d_text",
+            label_visibility="collapsed",
+        )
+    rules_1d_list = parse_rules_1d(rules_1d_text)
 
     default_stok_1d = st.number_input("Default 1D Lainnya (mm)", value=6000.0, step=1000.0)
 
@@ -383,7 +386,7 @@ with tab2:
             db = st.session_state.get("db", pd.DataFrame())
             df_mr, df_cut = proses_mto_ke_mr(
                 df_mto, db,
-                st.session_state["rules_1d"], default_stok_1d,
+                rules_1d_list, default_stok_1d,
                 default_stok_2d_p, default_stok_2d_l, default_kerf
             )
             st.session_state["df_mr"] = df_mr
@@ -452,7 +455,7 @@ with tab3:
                 db = st.session_state.get("db", pd.DataFrame())
                 df_bom_mr, _ = proses_mto_ke_mr(
                     df_bom_mto, db,
-                    st.session_state["rules_1d"], default_stok_1d,
+                    rules_1d_list, default_stok_1d,
                     default_stok_2d_p, default_stok_2d_l, default_kerf
                 )
                 df_lama = pd.read_excel(mr_lama_file, engine="openpyxl")
