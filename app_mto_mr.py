@@ -888,11 +888,12 @@ with tab4:
         horizontal=True,
     )
 
+    # Parameter diletakkan di atas sebelum Upload BOM agar mudah diubah untuk banyak file
     col1, col2 = st.columns(2)
     with col1:
-        suffix_keluar = st.text_input("Suffix Kode Barang Keluar", value="FINAL CHECK")
-        suffix_jadi = st.text_input("Suffix Kode Barang Jadi", value="PAINTING")
-        tahap_galv = st.text_input("Tahap (khusus mode Galvanis)", value="Tahap 2")
+        suffix_keluar = st.text_input("Suffix Kode Barang Keluar", value="FINAL CHECK", key="subcon_suffix_keluar")
+        suffix_jadi = st.text_input("Suffix Kode Barang Jadi", value="PAINTING", key="subcon_suffix_jadi")
+        tahap_galv = st.text_input("Tahap (khusus mode Galvanis)", value="Tahap 2", key="subcon_tahap_galv")
     with col2:
         col_z1, col_z2 = st.columns(2)
         with col_z1:
@@ -902,6 +903,7 @@ with tab4:
                 min_value=0.01,
                 step=10.0,
                 format="%.2f",
+                key="subcon_tweight_fg",
             )
         with col_z2:
             komposisi_zinc = st.number_input(
@@ -910,6 +912,7 @@ with tab4:
                 min_value=0.0,
                 step=10.0,
                 format="%.2f",
+                key="subcon_komposisi_zinc",
             )
         persen_zinc = (komposisi_zinc / t_weight_fg) * 100
         faktor_berat = max(0.0, 1.0 - (komposisi_zinc / t_weight_fg))
@@ -918,6 +921,7 @@ with tab4:
     aktifkan_filter_baut = st.checkbox(
         "Filter otomatis: keluarkan baut, mur, ring, clip, & abrasive (BM/NM/WM/M-Clip/ABRASIVE)",
         value=True,
+        key="subcon_filter_baut",
     )
 
     bom_subcon_file = st.file_uploader(
@@ -935,33 +939,6 @@ with tab4:
 
             info_skip = f" | Di-filter: **{skip_assy} Assy & {skip_part} Part**" if aktifkan_filter_baut and (skip_assy + skip_part > 0) else ""
             st.success(f"BOM Subcon siap: **{len(df_assy)} Assembly** & **{len(df_part)} Part**{info_skip}.")
-
-            col1, col2 = st.columns(2)
-            with col1:
-                suffix_keluar = st.text_input("Suffix Kode Barang Keluar", value="FINAL CHECK")
-                suffix_jadi = st.text_input("Suffix Kode Barang Jadi", value="PAINTING")
-                tahap_galv = st.text_input("Tahap (khusus mode Galvanis)", value="Tahap 2")
-            with col2:
-                col_z1, col_z2 = st.columns(2)
-                with col_z1:
-                    t_weight_fg = st.number_input(
-                        "T.weight FG dari PDF (kg)",
-                        value=17497.48,
-                        min_value=0.01,
-                        step=10.0,
-                        format="%.2f",
-                    )
-                with col_z2:
-                    komposisi_zinc = st.number_input(
-                        "Komposisi Zinc dari PDF (kg)",
-                        value=1400.00,
-                        min_value=0.0,
-                        step=10.0,
-                        format="%.2f",
-                    )
-                persen_zinc = (komposisi_zinc / t_weight_fg) * 100
-                faktor_berat = max(0.0, 1.0 - (komposisi_zinc / t_weight_fg))
-                st.caption(f"Rasio Zinc: **{persen_zinc:.2f}%** → Faktor Berat Keluar: **{faktor_berat:.4f}**")
 
             if mode_subcon == "Assembly / Grating (3 Sheet)":
                 tot_bom_fg = float(pd.to_numeric(df_assy["T Weight"], errors="coerce").fillna(0).sum()) if not df_assy.empty else 0.0
@@ -982,6 +959,7 @@ with tab4:
                 building_eq = st.text_input(
                     "Building Equipment",
                     value=f"{meta['project_code']} {meta['bldg_code']} - {meta['bldg_name']}",
+                    key="subcon_building_eq",
                 )
                 excel_exim, jml_assy, jml_part = buat_excel_exim_subcon(
                     meta, df_assy, df_part,
@@ -1004,6 +982,7 @@ with tab4:
                 pilih_grup = st.selectbox(
                     "Pilih Plate Packer / Profil untuk di-download",
                     ["📦 Download Semua (ZIP)"] + daftar_grup,
+                    key="subcon_pilih_grup",
                 )
 
                 if pilih_grup == "📦 Download Semua (ZIP)":
