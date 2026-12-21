@@ -216,6 +216,7 @@ def _tulis_sheet_exim(
                 cell.number_format = "#,##0.00"
 
     if data_rows:
+        wb.calculation.fullCalcOnLoad = True
         tot_row = data_start + len(data_rows)
         last_data_row = tot_row - 1
         for c_idx in range(2, 14):
