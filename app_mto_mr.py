@@ -8,7 +8,7 @@ st.set_page_config(page_title="MTO & Nesting Calculator", layout="wide")
 
 
 # =========================================================
-# BAGIAN 1: LOGIKA DATABASE, BOM & NESTING (1D & 2D)
+# BAGIAN 1: LOGIKA DATABASE, BOM & NESTING (1D, 2D & PCS)
 # =========================================================
 
 def baca_database(file_upload):
@@ -147,20 +147,6 @@ def baca_mr_lama(file_upload):
     st.info(f"Sheet yang ditemukan di file MR: {', '.join(xls.sheet_names)}")
     return None, None, None
 
-    df_lama[kol_code] = df_lama[kol_code].astype(str).str.strip()
-    df_lama[kol_qty] = pd.to_numeric(df_lama[kol_qty], errors="coerce")
-
-    # Buang baris kosong dan baris sub-judul seperti "Profile", "Plate", "Accessories"
-    df_lama = df_lama[
-        df_lama[kol_code].notna()
-        & (df_lama[kol_code] != "")
-        & (df_lama[kol_code].str.lower() != "nan")
-        & df_lama[kol_qty].notna()
-        & (df_lama[kol_qty] > 0)
-    ].copy()
-
-    return df_lama, kol_code, kol_qty
-
 
 def parse_rules_1d(teks_rules):
     """Ubah teks 'PROFIL = PANJANG' menjadi list tuple (KEYWORD, PANJANG)."""
@@ -254,10 +240,20 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
         qty = int(float(r["Qty"]))
         stok_len_manual = float(r["Stok Length (mm)"]) if pd.notna(r.get("Stok Length (mm)")) else 0.0
         stok_wid_manual = float(r["Stok Width (mm)"]) if pd.notna(r.get("Stok Width (mm)")) else 0.0
+
+        kw_up = kw.upper()
+        is_fastener = bool(
+            re.match(r"^(BM|NM|WM|M)\s*\d", kw_up)
+            or any(k in kw_up for k in ["BOLT", "NUT", "WASHER", "STUD", "ANCHOR", "BAUT", "MUR", "RING"])
+        )
+
         if p_wid > 0:
             mode = "2D"
+        elif is_fastener:
+            mode = "PCS"
 
-        code, desc, grade, unit, berat = kw, kw, grade_mto, ("Lembar" if mode == "2D" else "Batang"), 0.0
+        unit_default = "Lembar" if mode == "2D" else ("Pcs" if mode == "PCS" else "Batang")
+        code, desc, grade, unit, berat = kw, kw, grade_mto, unit_default, 0.0
         status_match = "⚠️ CEK MANUAL"
 
         if not db.empty:
@@ -276,15 +272,21 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
                 f"{code} {desc} {kw}", rules_1d, stok_1d_default, stok_len_manual
             )
             stok_l_item = 0.0
-        else:
+        elif mode == "2D":
             stok_p_item = stok_wid_manual if stok_wid_manual > 0 else float(stok_2d_p)
             stok_l_item = stok_len_manual if stok_len_manual > 0 else float(stok_2d_l)
+        else:
+            stok_p_item = 0.0
+            stok_l_item = 0.0
 
         key = (mode, code, desc, grade, unit, berat, status_match, stok_p_item, stok_l_item)
         if key not in grup:
             grup[key] = []
-        for _ in range(qty):
-            grup[key].append((p_len, p_wid) if mode == "2D" else p_len)
+        if mode == "PCS":
+            grup[key].append(qty)
+        else:
+            for _ in range(qty):
+                grup[key].append((p_len, p_wid) if mode == "2D" else p_len)
 
     mr_rows = []
     cut_rows = []
@@ -298,7 +300,7 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
             for i, b in enumerate(batang, 1):
                 sisa = stok_p_item - (sum(b) + kerf * max(0, len(b) - 1))
                 cut_rows.append({"Code": code, "Mode": "1D", "Stok (mm)": len_out, "Batang/Plat Ke": f"Batang {i}", "Potongan (mm)": ", ".join(f"{x:g}" for x in b), "Sisa (mm)": str(round(sisa, 1))})
-        else:
+        elif mode == "2D":
             sheets = nesting_2d(stok_p_item, stok_l_item, kerf, items)
             qty_beli = len(sheets)
             len_out = f"{stok_l_item:g}"
@@ -308,6 +310,11 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
             for i, sh in enumerate(sheets, 1):
                 isi = ", ".join(f"{it['p']:g}x{it['l']:g}{'(R)' if it['rotated'] else ''}" for it in sh["items"])
                 cut_rows.append({"Code": code, "Mode": "2D", "Stok (mm)": size_txt, "Batang/Plat Ke": f"Plat {i}", "Potongan (mm)": isi, "Sisa (mm)": "-"})
+        else:
+            qty_beli = int(sum(items))
+            len_out = ""
+            wid_out = ""
+            tot_wt = qty_beli * berat
 
         mr_rows.append({
             "Status Match": status_match,
