@@ -28,6 +28,52 @@ def is_fastener_item(teks):
     return any(k in t for k in kata_kunci)
 
 
+def normalisasi_keyword_mto(kw):
+    """Normalisasi alias profil IFC ke format kode database (contoh: ROUND_BAR_Ø10 -> RB10)."""
+    s = str(kw).strip()
+    m = re.search(r"ROUND[_\s-]*BAR[_\s-]*[ØO]?(\d+(?:[.,]\d+)?)", s, flags=re.IGNORECASE)
+    if m:
+        return f"RB{m.group(1).replace(',', '.')}"
+    return s
+
+
+def bulk_replace_mto(df, cari, ganti_code, ganti_grade="", set_stok_len=None, set_stok_wid=None, merge_same=False):
+    out = df.copy()
+    cari_norm = str(cari).strip().lower()
+    if cari_norm:
+        mask = out["Code / Keyword"].astype(str).str.lower().str.contains(re.escape(cari_norm), na=False)
+        if ganti_code.strip():
+            out.loc[mask, "Code / Keyword"] = ganti_code.strip()
+        if ganti_grade.strip():
+            out.loc[mask, "Grade"] = ganti_grade.strip()
+        if set_stok_len is not None and set_stok_len > 0:
+            out.loc[mask, "Stok Length (mm)"] = float(set_stok_len)
+        if set_stok_wid is not None and set_stok_wid > 0:
+            out.loc[mask, "Stok Width (mm)"] = float(set_stok_wid)
+
+    if merge_same and not out.empty:
+        grp_cols = ["Code / Keyword", "Grade", "Mode", "Length (mm)", "Width (mm)", "Stok Length (mm)", "Stok Width (mm)"]
+        for col in grp_cols:
+            if col not in out.columns:
+                out[col] = ""
+        out["Qty"] = pd.to_numeric(out["Qty"], errors="coerce").fillna(0)
+        out = (
+            out.groupby(grp_cols, as_index=False, dropna=False)
+            .agg({
+                "Reff Dwg": "first",
+                "Qty": "sum",
+                "Remarks": lambda s: " | ".join(dict.fromkeys([str(x) for x in s if pd.notna(x) and str(x).strip()]))[:120],
+            })
+        )
+        cols_order = [
+            "Reff Dwg", "Code / Keyword", "Grade", "Mode",
+            "Length (mm)", "Width (mm)", "Qty",
+            "Stok Length (mm)", "Stok Width (mm)", "Remarks",
+        ]
+        out = out[[c for c in cols_order if c in out.columns]]
+    return out
+
+
 def baca_database(file_upload):
     """Baca Excel database material (Kolom A=Kode, B=Nama, C=Satuan, D=Grade, K=Berat)."""
     df_raw = pd.read_excel(file_upload, header=None, engine="openpyxl")
@@ -272,6 +318,7 @@ def _tulis_sheet_exim(
         ws.cell(row=tot_row, column=6, value=f"=SUM(F{data_start}:F{last_data_row})").number_format = "#,##0.00"
         ws.cell(row=tot_row, column=7, value=f"=SUM(G{data_start}:G{last_data_row})").number_format = "#,##0"
         ws.cell(row=tot_row, column=10, value=f"=SUM(J{data_start}:J{last_data_row})").number_format = "#,##0.00"
+        ws.cell(row=tot_row, column=12, value=f"=SUM(L{data_start}:L{last_data_row})").number_format = "#,##0.00"
         if total_remark:
             ws.cell(row=tot_row, column=13, value=total_remark).alignment = align_left
 
@@ -673,6 +720,7 @@ H-BEAM = 12000
 UNP = 12000
 UB = 12000
 UC = 12000
+RB = 12000
 CNP = 6000
 UA = 6000
 PIPE = 6000
@@ -720,7 +768,7 @@ with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik u
             with c_p2:
                 default_stok_2d_l = st.number_input("Plate Length (mm)", value=6000.0, step=100.0)
 
-        with st.popover("📋 Atur List Custom 1D (WF, H-BEAM, UNP, dll.)"):
+        with st.popover("📋 Atur List Custom 1D (WF, H-BEAM, UNP, RB, dll.)"):
             st.caption("Format: `PROFIL = PANJANG` (satu per baris).")
             rules_1d_text = st.text_area(
                 "Daftar Ukuran Standart 1D",
@@ -748,6 +796,30 @@ with tab1:
             {"Reff Dwg": "DWG-02", "Code / Keyword": "UNP 100", "Grade": "SS400", "Mode": "1D", "Length (mm)": 3500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
             {"Reff Dwg": "DWG-03", "Code / Keyword": "UA 50x50x5", "Grade": "SS400", "Mode": "1D", "Length (mm)": 2500.0, "Width (mm)": 0.0, "Qty": 4, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
         ])
+
+    with st.expander("⚡ Ganti Massal (Bulk Replace) untuk Hasil IFC / BOM Besar", expanded=True):
+        b1, b2, b3, b4 = st.columns(4)
+        cari_kw = b1.text_input("Cari Keyword", value="ROUND_BAR_Ø10", key="bulk_cari_kw")
+        ganti_kw = b2.text_input("Ganti Code / Keyword", value="RB10", key="bulk_ganti_kw")
+        ganti_grd = b3.text_input("Override Grade (opsional)", value="", key="bulk_ganti_grd")
+        set_stok_1d_bulk = b4.number_input("Set Stok Length (mm)", value=12000.0, min_value=0.0, step=1000.0, key="bulk_stok_1d")
+
+        c_m1, c_m2, c_m3 = st.columns([1.2, 1.2, 1.6])
+        auto_alias = c_m1.checkbox("Auto-normalisasi ROUND_BAR_Ø* → RB*", value=False, key="bulk_auto_alias")
+        merge_rows = c_m2.checkbox("Gabungkan baris identik (Qty)", value=True, key="bulk_merge_rows")
+        if c_m3.button("⚡ Terapkan ke Tabel MTO", type="primary", key="btn_bulk_apply"):
+            df_work = st.session_state["mto_df"].copy()
+            if auto_alias:
+                df_work["Code / Keyword"] = df_work["Code / Keyword"].apply(normalisasi_keyword_mto)
+            st.session_state["mto_df"] = bulk_replace_mto(
+                df_work,
+                cari=cari_kw,
+                ganti_code=ganti_kw,
+                ganti_grade=ganti_grd,
+                set_stok_len=set_stok_1d_bulk if set_stok_1d_bulk > 0 else None,
+                merge_same=merge_rows,
+            )
+            st.rerun()
 
     with st.form("form_input_mto"):
         edited_mto = st.data_editor(
@@ -1135,7 +1207,10 @@ Setiap objek wajib punya key:
                         return ""
 
                     def _ambil_dimensi_qto(elem):
-                        qsets = ifcopenshell.util.element.get_psets(elem, qtos_only=True)
+                        try:
+                            qsets = ifcopenshell.util.element.get_psets(elem, qtos_only=True)
+                        except TypeError:
+                            qsets = ifcopenshell.util.element.get_psets(elem)
                         length_mm, width_mm = 0.0, 0.0
                         keys_l = ("Length", "NetLength", "NominalLength", "GrossLength")
                         keys_w = ("Width", "NetWidth", "NominalWidth", "GrossWidth")
@@ -1197,7 +1272,7 @@ Setiap objek wajib punya key:
                             "Grade": grade,
                             "Mode": "2D" if el.is_a("IfcPlate") else "1D",
                             "Length (mm)": length_mm,
-                            "Width (mm)" if el.is_a("IfcPlate") else "Width (mm)": width_mm if el.is_a("IfcPlate") else 0.0,
+                            "Width (mm)": width_mm if el.is_a("IfcPlate") else 0.0,
                             "Qty": 1,
                             "Stok Length (mm)": 0.0,
                             "Stok Width (mm)": 0.0,
