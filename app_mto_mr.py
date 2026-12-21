@@ -902,4 +902,453 @@ with tab3:
                 st.dataframe(df_bom_mto.head(15), use_container_width=True, hide_index=True)
                 if st.button("➡️ Kirim Non-Grating ke Tab 1 (MTO)", type="primary"):
                     st.session_state["mto_df"] = df_bom_mto
-                    st.success("Berhasil dikirim!
+                    st.success("Berhasil dikirim! Silakan buka Tab 1 untuk cek atau langsung Tab 2 untuk Proses Nesting.")
+
+            with col_b:
+                st.markdown("### B. Grating (Khusus Vendor)")
+                if not df_grating.empty:
+                    tot_qty = int(df_grating["Qty"].sum())
+                    tot_area = df_grating["S/Area (m2)"].sum()
+                    tot_wt = df_grating["T Weight (kg)"].sum()
+                    st.info(f"Total Panel: **{tot_qty} pcs** | Total Luas: **{tot_area:.2f} m²** | Total Berat: **{tot_wt:.2f} kg**")
+                    st.dataframe(df_grating.head(15), use_container_width=True, hide_index=True)
+                    grating_bytes = buat_excel_grating(df_grating)
+                    st.download_button(
+                        label="📥 Download Excel Khusus Vendor Grating",
+                        data=grating_bytes,
+                        file_name="Rekap_Grating_Vendor.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                else:
+                    st.write("Tidak ada item grating yang terdeteksi di BOM ini.")
+
+            st.divider()
+            st.subheader("2. Rekonsiliasi: BOM Baru vs MR Lama")
+            st.caption("Bisa langsung upload file MR kantor EMI (`FM-PRJ-01`) atau file rekap hasil download Tab 2.")
+            mr_lama_file = st.file_uploader("Upload Rekap MR Lama (.xlsx)", type=["xlsx", "xlsm"], key="mr_lama_uploader")
+            if mr_lama_file is not None and not df_bom_mto.empty:
+                db = st.session_state.get("db", pd.DataFrame())
+                df_bom_mr, _ = proses_mto_ke_mr(
+                    df_bom_mto, db,
+                    rules_1d_list, default_stok_1d,
+                    default_stok_2d_p, default_stok_2d_l, default_kerf
+                )
+                df_lama, kol_code, kol_qty = baca_mr_lama(mr_lama_file)
+
+                if kol_code and kol_qty and df_lama is not None:
+                    lama_grp = df_lama.groupby(kol_code, as_index=False)[kol_qty].sum().rename(
+                        columns={kol_code: "Item Code", kol_qty: "Qty MR Lama"}
+                    )
+                    bom_grp = df_bom_mr.groupby(["Item Code", "Grade", "Unit"], as_index=False)["Qty."].sum().rename(
+                        columns={"Qty.": "Qty Kebutuhan BOM"}
+                    )
+                    banding = pd.merge(bom_grp, lama_grp, on="Item Code", how="outer")
+                    banding["Qty Kebutuhan BOM"] = banding["Qty Kebutuhan BOM"].fillna(0).astype(int)
+                    banding["Qty MR Lama"] = banding["Qty MR Lama"].fillna(0).astype(int)
+                    banding["Selisih (BOM - MR)"] = banding["Qty Kebutuhan BOM"] - banding["Qty MR Lama"]
+
+                    def status_selisih(s):
+                        if s > 0:
+                            return "⚠️ KURANG (Buat MR Tambahan)"
+                        elif s < 0:
+                            return "ℹ️ LEBIH (Stok / Evaluasi)"
+                        return "✅ OK"
+
+                    banding["Status"] = banding["Selisih (BOM - MR)"].apply(status_selisih)
+                    st.dataframe(banding, use_container_width=True, hide_index=True)
+
+                    buf_rek = io.BytesIO()
+                    banding.to_excel(buf_rek, index=False, engine="openpyxl")
+                    buf_rek.seek(0)
+                    st.download_button(
+                        label="📥 Download Hasil Rekonsiliasi (.xlsx)",
+                        data=buf_rek,
+                        file_name="Rekonsiliasi_BOM_vs_MR.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                else:
+                    st.error("File MR Lama harus memiliki kolom 'Item Code' (atau 'Code') dan 'Qty.' (atau 'Qty').")
+        except Exception as e:
+            st.error(f"Gagal membaca BOM: {e}\nPastikan sheet bernama 'Part list' dan library xlrd sudah terpasang.")
+
+with tab4:
+    st.subheader("Generator Dokumen Pendukung Subcon (Exim / Kawasan Berikat)")
+    mode_subcon = st.radio(
+        "Pilih Mode Dokumen Subcon",
+        [
+            "Assembly / Grating (3 Sheet)",
+            "Plate Packer / Profil Galvanis (2 Sheet per Item)",
+        ],
+        horizontal=True,
+    )
+
+    col1, col2 = st.columns(2)
+    with col1:
+        suffix_keluar = st.text_input("Suffix Kode Barang Keluar", value="FINAL CHECK", key="subcon_suffix_keluar")
+        suffix_jadi = st.text_input("Suffix Kode Barang Jadi", value="PAINTING", key="subcon_suffix_jadi")
+        tahap_galv = st.text_input("Tahap (khusus mode Galvanis)", value="Tahap 2", key="subcon_tahap_galv")
+    with col2:
+        col_z1, col_z2 = st.columns(2)
+        with col_z1:
+            t_weight_fg = st.number_input(
+                "T.weight FG dari PDF (kg)",
+                value=17497.48,
+                min_value=0.01,
+                step=10.0,
+                format="%.2f",
+                key="subcon_tweight_fg",
+            )
+        with col_z2:
+            komposisi_zinc = st.number_input(
+                "Komposisi Zinc dari PDF (kg)",
+                value=1400.00,
+                min_value=0.0,
+                step=10.0,
+                format="%.2f",
+                key="subcon_komposisi_zinc",
+            )
+        persen_zinc = (komposisi_zinc / t_weight_fg) * 100
+        faktor_berat = max(0.0, 1.0 - (komposisi_zinc / t_weight_fg))
+        st.caption(f"Rasio Zinc: **{persen_zinc:.2f}%** → Faktor Berat Keluar: **{faktor_berat:.4f}**")
+
+    aktifkan_filter_baut = st.checkbox(
+        "Filter otomatis: keluarkan baut, mur, ring, clip, & abrasive (BM/NM/WM/M-Clip/ABRASIVE)",
+        value=True,
+        key="subcon_filter_baut",
+    )
+
+    bom_subcon_file = st.file_uploader(
+        "Upload BOM Acuan Subcon (.xls / .xlsx)",
+        type=["xls", "xlsx", "xlsm"],
+        key="bom_subcon_uploader",
+    )
+
+    if bom_subcon_file is not None:
+        try:
+            meta, df_assy_raw, df_part_raw = baca_bom_subcon(bom_subcon_file)
+            df_assy, df_part, skip_assy, skip_part = filter_fastener_assy_part(
+                df_assy_raw, df_part_raw, aktifkan_filter=aktifkan_filter_baut
+            )
+
+            info_skip = f" | Di-filter: **{skip_assy} Assy & {skip_part} Part**" if aktifkan_filter_baut and (skip_assy + skip_part > 0) else ""
+            st.success(f"BOM Subcon siap: **{len(df_assy)} Assembly** & **{len(df_part)} Part**{info_skip}.")
+
+            if mode_subcon == "Assembly / Grating (3 Sheet)":
+                tot_bom_fg = float(pd.to_numeric(df_assy["T Weight"], errors="coerce").fillna(0).sum()) if not df_assy.empty else 0.0
+                selisih_berat = tot_bom_fg - t_weight_fg
+                c_v1, c_v2, c_v3 = st.columns(3)
+                c_v1.metric("Total FG di BOM (kg)", f"{tot_bom_fg:,.2f}")
+                c_v2.metric("Input FG dari PDF (kg)", f"{t_weight_fg:,.2f}")
+                c_v3.metric("Selisih BOM vs PDF (kg)", f"{selisih_berat:+,.2f}")
+
+                if abs(selisih_berat) > 0.5:
+                    st.warning(f"⚠️ Ada selisih **{selisih_berat:+,.2f} kg** antara Total BOM dan input PDF vendor. Cek kembali angka `T.weight FG` atau item yang belum/sudah masuk BOM.")
+
+                if not df_assy.empty:
+                    df_zero = df_assy[pd.to_numeric(df_assy["T Weight"], errors="coerce").fillna(0) <= 0]
+                    if not df_zero.empty:
+                        st.warning(f"⚠️ Ditemukan **{len(df_zero)} item Assembly** dengan berat **0.00 kg**. Periksa sebelum kirim ke Exim.")
+
+                building_eq = st.text_input(
+                    "Building Equipment",
+                    value=f"{meta['project_code']} {meta['bldg_code']} - {meta['bldg_name']}",
+                    key="subcon_building_eq",
+                )
+                excel_exim, jml_assy, jml_part = buat_excel_exim_subcon(
+                    meta, df_assy, df_part,
+                    building_eq, suffix_keluar, suffix_jadi,
+                    faktor_berat_keluar=faktor_berat,
+                )
+                nama_file_out = f"{meta['project_code']} - dok Pendukung Subcon - {meta['bldg_code']}.xlsx"
+                st.download_button(
+                    label=f"📥 Download Excel Exim 3 Sheet ({jml_assy} Assy, {jml_part} Part)",
+                    data=excel_exim,
+                    file_name=nama_file_out,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                )
+            else:
+                df_part_galv = df_part.copy()
+                df_part_galv["Grup_Galv"] = df_part_galv["Description"].apply(grup_label_galv)
+                daftar_grup = sorted(df_part_galv["Grup_Galv"].unique().tolist())
+
+                pilih_grup = st.selectbox(
+                    "Pilih Plate Packer / Profil untuk di-download",
+                    ["📦 Download Semua (ZIP)"] + daftar_grup,
+                    key="subcon_pilih_grup",
+                )
+
+                if pilih_grup == "📦 Download Semua (ZIP)":
+                    zip_buf = io.BytesIO()
+                    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                        for g in daftar_grup:
+                            sub_df = df_part_galv[df_part_galv["Grup_Galv"] == g]
+                            b_eq = f"{meta['project_code']} {g}"
+                            ex_buf, _ = buat_excel_galv_2sheet(
+                                meta, sub_df, b_eq,
+                                suffix_keluar, suffix_jadi,
+                                faktor_berat_keluar=faktor_berat,
+                            )
+                            safe_g = g.replace("/", "_").replace("\\", "_")
+                            fname = f"{meta['project_code']} - dok Pendukung PO Galv {tahap_galv}- {safe_g}.xlsx"
+                            zf.writestr(fname, ex_buf.getvalue())
+                    zip_buf.seek(0)
+                    st.download_button(
+                        label=f"📥 Download Semua Dokumen Galvanis (.zip - {len(daftar_grup)} File Excel)",
+                        data=zip_buf,
+                        file_name=f"{meta['project_code']} - dok Pendukung PO Galv {tahap_galv}.zip",
+                        mime="application/zip",
+                        type="primary",
+                    )
+                else:
+                    sub_df = df_part_galv[df_part_galv["Grup_Galv"] == pilih_grup]
+                    b_eq = f"{meta['project_code']} {pilih_grup}"
+                    ex_buf, jml_item = buat_excel_galv_2sheet(
+                        meta, sub_df, b_eq,
+                        suffix_keluar, suffix_jadi,
+                        faktor_berat_keluar=faktor_berat,
+                    )
+                    safe_g = pilih_grup.replace("/", "_").replace("\\", "_")
+                    nama_file_out = f"{meta['project_code']} - dok Pendukung PO Galv {tahap_galv}- {safe_g}.xlsx"
+                    st.download_button(
+                        label=f"📥 Download Excel 2 Sheet: {pilih_grup} ({jml_item} Item)",
+                        data=ex_buf,
+                        file_name=nama_file_out,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        type="primary",
+                    )
+                    with st.expander(f"Preview Item: {pilih_grup}"):
+                        st.dataframe(sub_df[["PartMark", "Description", "Grade", "Qty", "S/Area", "Weight", "T Weight", "Remarks"]], use_container_width=True, hide_index=True)
+
+        except Exception as e:
+            st.error(f"Gagal membaca BOM Subcon: {e}\nPastikan file memiliki sheet 'Part list'.")
+
+with tab5:
+    st.subheader("AI Reader: Ekstrak MTO dari Gambar Kerja & Multi-File")
+    st.caption("Mendukung **PDF, PNG, JPG** (dibaca AI Gemini), **IFC** (Trimble Connect), serta **CSV/Excel** (export Navisworks/AutoCAD). Untuk file `.dwg`/`.nwd`/`.nws`, export dulu ke PDF atau CSV.")
+
+    api_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+    if not api_key:
+        api_key = st.text_input(
+            "Gemini API Key (kosongkan jika sudah disimpan di Streamlit Secrets)",
+            type="password",
+            key="ai_manual_key",
+        )
+
+    uploaded_ai = st.file_uploader(
+        "Upload File Gambar Kerja / Model / Export",
+        type=["pdf", "png", "jpg", "jpeg", "ifc", "csv", "xlsx", "xls"],
+        key="ai_multi_uploader",
+    )
+
+    if uploaded_ai is not None:
+        ext = uploaded_ai.name.split(".")[-1].lower()
+
+        if ext in ["pdf", "png", "jpg", "jpeg"]:
+            if not api_key:
+                st.warning("Masukkan `GEMINI_API_KEY` terlebih dahulu di Secrets atau kolom di atas untuk membaca PDF/gambar.")
+            elif st.button("🤖 Analisa Gambar dengan AI & Buat Tabel MTO", type="primary"):
+                with st.spinner("AI sedang membaca gambar kerja dan menyusun tabel MTO..."):
+                    try:
+                        from google import genai
+                        from google.genai import types
+
+                        client = genai.Client(api_key=api_key)
+                        file_bytes = uploaded_ai.read()
+                        mime_map = {
+                            "pdf": "application/pdf",
+                            "png": "image/png",
+                            "jpg": "image/jpeg",
+                            "jpeg": "image/jpeg",
+                        }
+                        prompt = """Baca gambar kerja teknik sipil / struktur baja ini.
+Ekstrak semua material yang bisa dijadikan MTO ke dalam format JSON array murni (tanpa teks lain, tanpa markdown).
+Setiap objek wajib punya key:
+- "Reff Dwg" (string, nomor gambar/mark)
+- "Code / Keyword" (string, contoh: "WF 200x100", "UNP 100", "PL10", "BM12x35")
+- "Grade" (string, contoh: "SS400", "SM490YB", atau "")
+- "Mode" (string, "1D" untuk profil panjang, "2D" untuk plat, "PCS" untuk baut/clip)
+- "Length (mm)" (number)
+- "Width (mm)" (number, 0 jika bukan plat)
+- "Qty" (integer)
+- "Remarks" (string, catatan tambahan/partmark/finish)"""
+
+                        model_candidates = [
+                            "gemini-3.5-flash-lite",
+                            "gemini-2.5-flash-lite",
+                            "gemini-2.0-flash",
+                        ]
+                        resp = None
+                        last_err = None
+                        for m_name in model_candidates:
+                            try:
+                                resp = client.models.generate_content(
+                                    model=m_name,
+                                    contents=[
+                                        types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
+                                        prompt,
+                                    ],
+                                )
+                                break
+                            except Exception as err:
+                                last_err = err
+                                if "404" not in str(err) and "NOT_FOUND" not in str(err):
+                                    raise
+                        if resp is None:
+                            raise last_err
+
+                        raw_txt = resp.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                        df_ai = pd.DataFrame(json.loads(raw_txt))
+                        df_ai["Stok Length (mm)"] = 0.0
+                        df_ai["Stok Width (mm)"] = 0.0
+                        st.session_state["ai_mto_df"] = df_ai
+                        st.success(f"AI berhasil mengekstrak **{len(df_ai)} baris** material!")
+                    except Exception as e:
+                        st.error(f"Gagal memproses dengan AI: {e}")
+
+        elif ext == "ifc":
+            st.info("File `.ifc` terdeteksi! Data akan dibaca dari atribut, Qto/Pset, material, dan fallback geometri.")
+            if st.button("📐 Ekstrak Data dari File IFC", type="primary"):
+                try:
+                    import ifcopenshell
+                    import ifcopenshell.geom
+                    import ifcopenshell.util.element
+                    import ifcopenshell.util.unit
+
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
+                        tmp.write(uploaded_ai.read())
+                        tmp_path = tmp.name
+
+                    model = ifcopenshell.open(tmp_path)
+                    scale_to_mm = ifcopenshell.util.unit.calculate_unit_scale(model) * 1000.0
+
+                    settings = ifcopenshell.geom.settings()
+                    settings.set(settings.USE_WORLD_COORDS, True)
+
+                    def _to_float(val):
+                        try:
+                            return float(val)
+                        except (TypeError, ValueError):
+                            return None
+
+                    def _ambil_grade(elem):
+                        mat = ifcopenshell.util.element.get_material(elem)
+                        if mat is None:
+                            return ""
+                        if hasattr(mat, "Name") and mat.Name:
+                            return str(mat.Name).strip()
+                        if hasattr(mat, "Materials") and mat.Materials:
+                            names = [getattr(m, "Name", "") for m in mat.Materials if getattr(m, "Name", "")]
+                            return ", ".join(dict.fromkeys(names))
+                        return ""
+
+                    def _ambil_dimensi_qto(elem):
+                        try:
+                            qsets = ifcopenshell.util.element.get_psets(elem, qtos_only=True)
+                        except TypeError:
+                            qsets = ifcopenshell.util.element.get_psets(elem)
+                        length_mm, width_mm = 0.0, 0.0
+                        keys_l = ("Length", "NetLength", "NominalLength", "GrossLength")
+                        keys_w = ("Width", "NetWidth", "NominalWidth", "GrossWidth")
+                        for _, props in qsets.items():
+                            if not isinstance(props, dict):
+                                continue
+                            for k in keys_l:
+                                if k in props and length_mm <= 0:
+                                    v = _to_float(props[k])
+                                    if v and v > 0:
+                                        length_mm = v * scale_to_mm
+                            for k in keys_w:
+                                if k in props and width_mm <= 0:
+                                    v = _to_float(props[k])
+                                    if v and v > 0:
+                                        width_mm = v * scale_to_mm
+                        return round(length_mm, 1), round(width_mm, 1)
+
+                    def _ambil_bbox_dim(elem):
+                        try:
+                            shape = ifcopenshell.geom.create_shape(settings, elem)
+                            verts = shape.geometry.verts
+                            if not verts or len(verts) < 3:
+                                return 0.0, 0.0
+                            xs = verts[0::3]
+                            ys = verts[1::3]
+                            zs = verts[2::3]
+                            dims = sorted([
+                                (max(xs) - min(xs)) * 1000.0,
+                                (max(ys) - min(ys)) * 1000.0,
+                                (max(zs) - min(zs)) * 1000.0,
+                            ], reverse=True)
+                            return round(dims[0], 1), round(dims[1], 1)
+                        except Exception:
+                            return 0.0, 0.0
+
+                    rows_ifc = []
+                    target_types = ("IfcBeam", "IfcColumn", "IfcPlate", "IfcMember")
+                    for el in model.by_type("IfcElement"):
+                        if not any(el.is_a(t) for t in target_types):
+                            continue
+                        name = el.Name or ""
+                        obj_type = el.ObjectType or ""
+                        grade = _ambil_grade(el)
+                        length_mm, width_mm = _ambil_dimensi_qto(el)
+                        sumber_dim = "Qto"
+
+                        if length_mm <= 0:
+                            bb_l, bb_w = _ambil_bbox_dim(el)
+                            if bb_l > 0:
+                                length_mm = bb_l
+                                if el.is_a("IfcPlate") and width_mm <= 0:
+                                    width_mm = bb_w
+                                sumber_dim = "BBox"
+
+                        raw_code = obj_type if obj_type else name
+                        spec_pl = parse_plate_spec(raw_code) or parse_plate_spec(name)
+                        is_plate = el.is_a("IfcPlate") or (spec_pl is not None)
+
+                        if spec_pl:
+                            tebal_pl, lebar_pl = spec_pl
+                            code_ifc = f"PL{tebal_pl}"
+                            if width_mm <= 0:
+                                width_mm = lebar_pl
+                        else:
+                            code_ifc = raw_code
+
+                        if is_plate and length_mm <= 0 and width_mm > 0:
+                            length_mm = width_mm
+
+                        rows_ifc.append({
+                            "Reff Dwg": el.Tag or el.GlobalId[:8],
+                            "Code / Keyword": code_ifc,
+                            "Grade": grade,
+                            "Mode": "2D" if is_plate else "1D",
+                            "Length (mm)": length_mm,
+                            "Width (mm)": width_mm if is_plate else 0.0,
+                            "Qty": 1,
+                            "Stok Length (mm)": 0.0,
+                            "Stok Width (mm)": 0.0,
+                            "Remarks": f"{el.is_a()} | {name} | dim:{sumber_dim}",
+                        })
+
+                    st.session_state["ai_mto_df"] = pd.DataFrame(rows_ifc)
+                    st.success(f"Berhasil membaca **{len(rows_ifc)} elemen** dari model IFC.")
+                except Exception as e:
+                    st.error(f"Gagal membaca IFC: {e}")
+
+        elif ext in ["csv", "xlsx", "xls"]:
+            df_in = pd.read_csv(uploaded_ai) if ext == "csv" else pd.read_excel(uploaded_ai)
+            st.dataframe(df_in.head(20), use_container_width=True, hide_index=True)
+            st.info("File tabel terbaca. Kalau formatnya sesuai BOM EMI, langsung proses di **Tab 3**.")
+
+    if "ai_mto_df" in st.session_state and not st.session_state["ai_mto_df"].empty:
+        st.subheader("Preview Hasil Ekstraksi (Silakan Edit Jika Perlu)")
+        edited_ai = st.data_editor(
+            st.session_state["ai_mto_df"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="editor_ai_mto",
+        )
+        if st.button("➡️ Kirim Hasil ke Tab 1 (Input MTO)", type="primary"):
+            st.session_state["mto_df"] = edited_ai
+            st.success("Berhasil dikirim! Silakan buka **Tab 1** atau langsung klik Proses di **Tab 2**.")
