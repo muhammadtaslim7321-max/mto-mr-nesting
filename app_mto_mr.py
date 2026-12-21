@@ -146,56 +146,35 @@ def format_nama_item_exim(desc, mark, grade=""):
 
 
 def _tulis_sheet_exim(
-    wb, sheet_name, data_rows, alamat_vendor, building_eq,
-    pakai_kop=True, is_partlist=False, use_div_formula=False, total_remark="",
+    wb, sheet_name, data_rows, building_eq,
+    is_partlist=False, use_div_formula=False, total_remark="",
 ):
     thin_side = Side(style="thin")
     border_all = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
     font_arial = Font(name="Arial", size=10, bold=False)
     font_bold = Font(name="Arial", size=10, bold=True)
-    font_title = Font(name="Arial", size=12, bold=True)
     align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
     align_left = Alignment(horizontal="left", vertical="center")
     align_right = Alignment(horizontal="right", vertical="center")
 
     ws = wb.create_sheet(title=sheet_name)
 
-    if pakai_kop:
-        start_row = 10
-        data_start = 12
-        ws.merge_cells("B2:J2")
-        ws.merge_cells("B3:J3")
-        ws.merge_cells("B9:N9")
+    start_row = 2 if is_partlist else 3
+    data_start = 5
+    ws.merge_cells("B1:N1")
+    ws.cell(row=1, column=2, value=f"Building Equipment : {building_eq}").font = font_bold
 
-        c_title = ws.cell(row=2, column=2, value="PACKING LIST/INVOICE")
-        c_title.font = font_title
-        c_title.alignment = align_center
-
-        c_dash = ws.cell(row=3, column=2, value="-")
-        c_dash.font = font_arial
-        c_dash.alignment = align_center
-
-        ws.cell(row=4, column=2, value="Kepada Yth:").font = font_arial
-        for idx, baris_al in enumerate(alamat_vendor.splitlines()[:2]):
-            ws.cell(row=6 + idx, column=2, value=baris_al.strip()).font = font_arial
-
-        ws.cell(row=9, column=2, value=f"Building Equipment : {building_eq}").font = font_bold
-
-        widths = {
-            "A": 13.0, "B": 48.1, "C": 30.3, "D": 13.0, "E": 20.0,
-            "F": 10.6, "G": 11.3, "H": 13.0, "I": 13.0, "J": 11.6,
-            "K": 12.9, "L": 20.3, "M": 34.9,
-        }
-    else:
-        start_row = 2
-        data_start = 5
-        ws.merge_cells("B1:N1")
-        ws.cell(row=1, column=2, value=f"Building Equipment : {building_eq}").font = font_bold
-
+    if is_partlist:
         widths = {
             "A": 2.3, "B": 35.9, "C": 29.4, "D": 10.6, "E": 13.1,
             "F": 9.6, "G": 13.0, "H": 11.1, "I": 8.0, "J": 10.6,
             "K": 8.9, "L": 9.0, "M": 45.6,
+        }
+    else:
+        widths = {
+            "A": 13.0, "B": 48.1, "C": 30.3, "D": 13.0, "E": 20.0,
+            "F": 10.6, "G": 11.3, "H": 13.0, "I": 13.0, "J": 11.6,
+            "K": 12.9, "L": 20.3, "M": 34.9,
         }
 
     for col_letter, w in widths.items():
@@ -243,8 +222,7 @@ def _tulis_sheet_exim(
             c = ws.cell(row=tot_row, column=c_idx)
             c.font = font_bold
             c.border = border_all
-        label_col = 2 if total_remark else 3
-        ws.cell(row=tot_row, column=label_col, value="Total" if total_remark else "TOTAL").alignment = align_center
+        ws.cell(row=tot_row, column=2, value="Total").alignment = align_center
         ws.cell(row=tot_row, column=6, value=f"=SUM(F{data_start}:F{last_data_row})").number_format = "#,##0.00"
         ws.cell(row=tot_row, column=7, value=f"=SUM(G{data_start}:G{last_data_row})").number_format = "#,##0"
         ws.cell(row=tot_row, column=10, value=f"=SUM(J{data_start}:J{last_data_row})").number_format = "#,##0.00"
@@ -254,11 +232,10 @@ def _tulis_sheet_exim(
 
 def buat_excel_exim_subcon(
     meta, df_assy, df_part,
-    alamat_vendor, building_eq,
-    suffix_keluar, suffix_jadi,
+    building_eq, suffix_keluar, suffix_jadi,
     faktor_berat_keluar=0.92,
 ):
-    """Hasilkan Excel 3 sheet untuk Assembly (Grating/Struktur) persis format Exim BAPI."""
+    """Hasilkan Excel 3 sheet untuk Assembly (Grating/Struktur) tanpa kop surat."""
     proj = meta["project_code"]
     bldg = meta["bldg_code"]
 
@@ -322,19 +299,19 @@ def buat_excel_exim_subcon(
         wb = writer.book
         if "Sheet" in wb.sheetnames:
             wb.remove(wb["Sheet"])
-        _tulis_sheet_exim(wb, "Barang keluar ke Vendor", rows_keluar, alamat_vendor, building_eq, pakai_kop=True, is_partlist=False)
-        _tulis_sheet_exim(wb, "Barang Jadi dari Vendor", rows_jadi, alamat_vendor, building_eq, pakai_kop=True, is_partlist=False)
-        _tulis_sheet_exim(wb, "Part List Barang Keluar", rows_part, alamat_vendor, building_eq, pakai_kop=False, is_partlist=True)
+        _tulis_sheet_exim(wb, "Barang keluar ke Vendor", rows_keluar, building_eq, is_partlist=False, total_remark="Exclude Zinc HDG ")
+        _tulis_sheet_exim(wb, "Barang Jadi dari Vendor", rows_jadi, building_eq, is_partlist=False, total_remark="Include Zinc HDG ")
+        _tulis_sheet_exim(wb, "Part List Barang Keluar", rows_part, building_eq, is_partlist=True, total_remark="Exclude Zinc HDG ")
 
     buf.seek(0)
     return buf, len(rows_keluar), len(rows_part)
 
 
 def buat_excel_galv_2sheet(
-    meta, df_items, alamat_vendor, building_eq,
+    meta, df_items, building_eq,
     suffix_keluar, suffix_jadi, faktor_berat_keluar=0.92,
 ):
-    """Hasilkan Excel 2 sheet untuk Plate Packer / Profil Galvanis (Exclude/Include Zinc HDG)."""
+    """Hasilkan Excel 2 sheet untuk Plate Packer / Profil Galvanis tanpa kop surat."""
     proj = meta["project_code"]
     bldg = meta["bldg_code"]
     rev = meta.get("rev", "0")
@@ -373,12 +350,12 @@ def buat_excel_galv_2sheet(
         if "Sheet" in wb.sheetnames:
             wb.remove(wb["Sheet"])
         _tulis_sheet_exim(
-            wb, "Barang keluar ke Vendor", rows_keluar, alamat_vendor, building_eq,
-            pakai_kop=True, is_partlist=False, use_div_formula=True, total_remark="Exclude Zinc HDG ",
+            wb, "Barang keluar ke Vendor", rows_keluar, building_eq,
+            is_partlist=False, use_div_formula=True, total_remark="Exclude Zinc HDG ",
         )
         _tulis_sheet_exim(
-            wb, "Barang Jadi dari Vendor", rows_jadi, alamat_vendor, building_eq,
-            pakai_kop=True, is_partlist=False, use_div_formula=False, total_remark="Include Zinc HDG ",
+            wb, "Barang Jadi dari Vendor", rows_jadi, building_eq,
+            is_partlist=False, use_div_formula=False, total_remark="Include Zinc HDG ",
         )
 
     buf.seek(0)
@@ -877,19 +854,26 @@ with tab4:
                 suffix_jadi = st.text_input("Suffix Kode Barang Jadi", value="PAINTING")
                 tahap_galv = st.text_input("Tahap (khusus mode Galvanis)", value="Tahap 2")
             with col2:
-                alamat_vendor = st.text_area(
-                    "Alamat Vendor (Kepada Yth.)",
-                    value="Bekasi International Industrial Estate Blok C5 No.12\nJl. Inti II, Lippo Cikarang, Bekasi 17550",
-                    height=105,
-                )
-                faktor_berat = st.number_input(
-                    "Faktor Berat Keluar (sebelum Galv/Painting)",
-                    value=0.92,
-                    min_value=0.50,
-                    max_value=1.50,
-                    step=0.01,
-                    help="Acuan BAPI: komposisi zinc 8% sehingga berat keluar mentah = 92% (0.92) dari berat jadi.",
-                )
+                col_z1, col_z2 = st.columns(2)
+                with col_z1:
+                    t_weight_fg = st.number_input(
+                        "T.weight FG dari PDF (kg)",
+                        value=17497.48,
+                        min_value=0.01,
+                        step=10.0,
+                        format="%.2f",
+                    )
+                with col_z2:
+                    komposisi_zinc = st.number_input(
+                        "Komposisi Zinc dari PDF (kg)",
+                        value=1400.00,
+                        min_value=0.0,
+                        step=10.0,
+                        format="%.2f",
+                    )
+                persen_zinc = (komposisi_zinc / t_weight_fg) * 100
+                faktor_berat = max(0.0, 1.0 - (komposisi_zinc / t_weight_fg))
+                st.caption(f"Rasio Zinc: **{persen_zinc:.2f}%** → Faktor Berat Keluar: **{faktor_berat:.4f}**")
 
             if mode_subcon == "Assembly / Grating (3 Sheet)":
                 building_eq = st.text_input(
@@ -898,8 +882,7 @@ with tab4:
                 )
                 excel_exim, jml_assy, jml_part = buat_excel_exim_subcon(
                     meta, df_assy, df_part,
-                    alamat_vendor, building_eq,
-                    suffix_keluar, suffix_jadi,
+                    building_eq, suffix_keluar, suffix_jadi,
                     faktor_berat_keluar=faktor_berat,
                 )
                 nama_file_out = f"{meta['project_code']} - dok Pendukung Subcon - {meta['bldg_code']}.xlsx"
@@ -927,7 +910,7 @@ with tab4:
                             sub_df = df_part_galv[df_part_galv["Grup_Galv"] == g]
                             b_eq = f"{meta['project_code']} {g}"
                             ex_buf, _ = buat_excel_galv_2sheet(
-                                meta, sub_df, alamat_vendor, b_eq,
+                                meta, sub_df, b_eq,
                                 suffix_keluar, suffix_jadi,
                                 faktor_berat_keluar=faktor_berat,
                             )
@@ -946,7 +929,7 @@ with tab4:
                     sub_df = df_part_galv[df_part_galv["Grup_Galv"] == pilih_grup]
                     b_eq = f"{meta['project_code']} {pilih_grup}"
                     ex_buf, jml_item = buat_excel_galv_2sheet(
-                        meta, sub_df, alamat_vendor, b_eq,
+                        meta, sub_df, b_eq,
                         suffix_keluar, suffix_jadi,
                         faktor_berat_keluar=faktor_berat,
                     )
