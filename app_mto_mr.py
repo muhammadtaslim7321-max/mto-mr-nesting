@@ -623,8 +623,8 @@ def buat_excel_grating(df_grating):
 # BAGIAN 2: ANTARMUKA WEB (4 TAB)
 # =========================================================
 
-st.title("MTO → Nesting → Rekap Siap Input MR & Subcon Exim")
-st.caption("Hitung kebutuhan batang/lembar, deteksi Item Code otomatis, rekonsiliasi BOM vs MR, dan buat dokumen Subcon Kawasan Berikat.")
+st.title("Material Control & Nesting Tool")
+st.caption("Perhitungan MTO, Nesting, Rekonsiliasi BOM vs MR, dan Dokumen Subcon.")
 
 DEFAULT_RULES_1D_TEXT = """WF = 12000
 H-BEAM = 12000
