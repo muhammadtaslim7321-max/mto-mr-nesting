@@ -13,6 +13,19 @@ st.set_page_config(page_title="MTO & Nesting Calculator", layout="wide")
 # BAGIAN 1: LOGIKA DATABASE, BOM, NESTING & EXIM SUBCON
 # =========================================================
 
+def is_fastener_item(teks):
+    """Deteksi item baut, mur, ring, clip, anchor, stud, serta abrasive/sandblast."""
+    t = str(teks).upper().strip()
+    if re.search(r"\b(BM|NM|WM)\s*\d", t):
+        return True
+    kata_kunci = [
+        "CLIP", "M-CLIP", "BOLT", "NUT", "WASHER", "STUD", "ANCHOR",
+        "BAUT", "MUR", "RING", "SCREW",
+        "ABBRASIVE", "ABRASIVE", "SANDBLAST", "GRIT",
+    ]
+    return any(k in t for k in kata_kunci)
+
+
 def baca_database(file_upload):
     """Baca Excel database material (Kolom A=Kode, B=Nama, C=Satuan, D=Grade, K=Berat)."""
     df_raw = pd.read_excel(file_upload, header=None, engine="openpyxl")
@@ -129,6 +142,36 @@ def baca_bom_subcon(file_upload):
         df_assy = df_assy[pd.to_numeric(df_assy["S/N"], errors="coerce").notna()].copy()
 
     return meta, df_assy, df_part
+
+
+def filter_fastener_assy_part(df_assy, df_part, aktifkan_filter=True):
+    """Pisahkan item baut/mur/ring/clip/abrasive dari Assembly list dan Part list."""
+    if not aktifkan_filter:
+        return df_assy.copy(), df_part.copy(), 0, 0
+
+    skip_assy = 0
+    if not df_assy.empty:
+        mask_assy = df_assy.apply(
+            lambda r: is_fastener_item(f"{r.get('Assembly Mark', '')} {r.get('Main Profile', '')} {r.get('Remarks', '')}"),
+            axis=1,
+        )
+        skip_assy = int(mask_assy.sum())
+        df_assy_clean = df_assy[~mask_assy].copy()
+    else:
+        df_assy_clean = df_assy.copy()
+
+    skip_part = 0
+    if not df_part.empty:
+        mask_part = df_part.apply(
+            lambda r: is_fastener_item(f"{r.get('PartMark', '')} {r.get('Description', '')} {r.get('AssemblyMark', '')} {r.get('Remarks', '')}"),
+            axis=1,
+        )
+        skip_part = int(mask_part.sum())
+        df_part_clean = df_part[~mask_part].copy()
+    else:
+        df_part_clean = df_part.copy()
+
+    return df_assy_clean, df_part_clean, skip_assy, skip_part
 
 
 def format_nama_item_exim(desc, mark, grade=""):
@@ -267,13 +310,13 @@ def buat_excel_exim_subcon(
             code_jadi = f"{proj} {bldg}-{mark} {suffix_jadi}".strip()
 
             rows_keluar.append([
-                code_keluar, item_name, grade, mark, round(area, 2), qty, "PCE",
-                wt_unit * faktor_berat_keluar, wt_tot * faktor_berat_keluar,
+                code_keluar, item_name, grade, mark, round(area, 4), qty, "PCE",
+                round(wt_unit * faktor_berat_keluar, 4), round(wt_tot * faktor_berat_keluar, 4),
                 None, None, rem,
             ])
             rows_jadi.append([
-                code_jadi, item_name, grade, mark, round(area, 2), qty, "PCE",
-                round(wt_unit, 2), round(wt_tot, 2),
+                code_jadi, item_name, grade, mark, round(area, 4), qty, "PCE",
+                round(wt_unit, 4), round(wt_tot, 4),
                 None, None, rem,
             ])
 
@@ -290,8 +333,8 @@ def buat_excel_exim_subcon(
         item_name = format_nama_item_exim(desc, mark, grade)
         code_keluar = f"{proj} {bldg}-{mark} {suffix_keluar}".strip()
         rows_part.append([
-            code_keluar, item_name, grade, mark, round(area, 2), qty, "PCE",
-            None, wt_tot * faktor_berat_keluar,
+            code_keluar, item_name, grade, mark, round(area, 4), qty, "PCE",
+            None, round(wt_tot * faktor_berat_keluar, 4),
             None, None, rem,
         ])
 
@@ -335,13 +378,13 @@ def buat_excel_galv_2sheet(
         code_jadi = f"{proj} {bldg}_R{rev}-{part_mark}  {suffix_jadi}".strip()
 
         rows_keluar.append([
-            code_keluar, item_name, grade, part_mark, round(area, 2), qty, "PCE",
-            None, wt_tot * faktor_berat_keluar,
+            code_keluar, item_name, grade, part_mark, round(area, 4), qty, "PCE",
+            None, round(wt_tot * faktor_berat_keluar, 4),
             None, None, rem,
         ])
         rows_jadi.append([
-            code_jadi, item_name, grade, part_mark, round(area, 2), qty, "PCE",
-            round(wt_unit, 2), round(wt_tot, 2),
+            code_jadi, item_name, grade, part_mark, round(area, 4), qty, "PCE",
+            round(wt_unit, 4), round(wt_tot, 4),
             None, None, rem,
         ])
 
@@ -509,10 +552,7 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
         stok_wid_manual = float(r["Stok Width (mm)"]) if pd.notna(r.get("Stok Width (mm)")) else 0.0
 
         kw_up = kw.upper()
-        is_fastener = bool(
-            re.match(r"^(BM|NM|WM|M)\s*\d", kw_up)
-            or any(k in kw_up for k in ["BOLT", "NUT", "WASHER", "STUD", "ANCHOR", "BAUT", "MUR", "RING"])
-        )
+        is_fastener = is_fastener_item(kw_up)
 
         if p_wid > 0:
             mode = "2D"
@@ -620,11 +660,11 @@ def buat_excel_grating(df_grating):
 
 
 # =========================================================
-# BAGIAN 2: ANTARMUKA WEB (4 TAB)
+# BAGIAN 2: ANTARMUKA WEB (4 TAB + PANEL ATAS TANPA SIDEBAR)
 # =========================================================
 
 st.title("Material Control & Nesting Tool")
-st.caption("Perhitungan MTO, Nesting, Rekonsiliasi BOM vs MR, dan Dokumen Subcon.")
+st.caption("Perhitungan MTO, Nesting, Rekonsiliasi BOM vs MR, dan Dokumen Subcon Kawasan Berikat.")
 
 DEFAULT_RULES_1D_TEXT = """WF = 12000
 H-BEAM = 12000
@@ -688,6 +728,7 @@ with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik u
                 label_visibility="collapsed",
             )
         rules_1d_list = parse_rules_1d(rules_1d_text)
+
 tab1, tab2, tab3, tab4 = st.tabs([
     "📝 1. Input MTO",
     "⚙️ 2. Hasil Nesting & Rekap MR",
@@ -697,7 +738,7 @@ tab1, tab2, tab3, tab4 = st.tabs([
 
 with tab1:
     st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)**.")
-    st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan sidebar. Isi angka jika ada ukuran khusus di luar daftar.")
+    st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan pengaturan. Isi angka jika ada ukuran khusus di luar daftar.")
     if "mto_df" not in st.session_state:
         st.session_state["mto_df"] = pd.DataFrame([
             {"Reff Dwg": "DWG-01", "Code / Keyword": "PL10", "Grade": "SS400", "Mode": "2D", "Length (mm)": 2000.0, "Width (mm)": 500.0, "Qty": 2, "Stok Length (mm)": 0.0, "Stok Width (mm)": 0.0, "Remarks": ""},
@@ -855,8 +896,18 @@ with tab4:
 
     if bom_subcon_file is not None:
         try:
-            meta, df_assy, df_part = baca_bom_subcon(bom_subcon_file)
-            st.success(f"BOM Subcon terbaca: **{len(df_assy)} Assembly** & **{len(df_part)} Part**.")
+            meta, df_assy_raw, df_part_raw = baca_bom_subcon(bom_subcon_file)
+
+            aktifkan_filter_baut = st.checkbox(
+                "Filter otomatis: keluarkan baut, mur, ring, clip, & abrasive (BM/NM/WM/M-Clip/ABRASIVE)",
+                value=True,
+            )
+            df_assy, df_part, skip_assy, skip_part = filter_fastener_assy_part(
+                df_assy_raw, df_part_raw, aktifkan_filter=aktifkan_filter_baut
+            )
+
+            info_skip = f" | Di-filter: **{skip_assy} Assy & {skip_part} Part**" if aktifkan_filter_baut and (skip_assy + skip_part > 0) else ""
+            st.success(f"BOM Subcon siap: **{len(df_assy)} Assembly** & **{len(df_part)} Part**{info_skip}.")
 
             col1, col2 = st.columns(2)
             with col1:
@@ -886,6 +937,21 @@ with tab4:
                 st.caption(f"Rasio Zinc: **{persen_zinc:.2f}%** → Faktor Berat Keluar: **{faktor_berat:.4f}**")
 
             if mode_subcon == "Assembly / Grating (3 Sheet)":
+                tot_bom_fg = float(pd.to_numeric(df_assy["T Weight"], errors="coerce").fillna(0).sum()) if not df_assy.empty else 0.0
+                selisih_berat = tot_bom_fg - t_weight_fg
+                c_v1, c_v2, c_v3 = st.columns(3)
+                c_v1.metric("Total FG di BOM (kg)", f"{tot_bom_fg:,.2f}")
+                c_v2.metric("Input FG dari PDF (kg)", f"{t_weight_fg:,.2f}")
+                c_v3.metric("Selisih BOM vs PDF (kg)", f"{selisih_berat:+,.2f}")
+
+                if abs(selisih_berat) > 0.5:
+                    st.warning(f"⚠️ Ada selisih **{selisih_berat:+,.2f} kg** antara Total BOM dan input PDF vendor. Cek kembali angka `T.weight FG` atau item yang belum/sudah masuk BOM.")
+
+                if not df_assy.empty:
+                    df_zero = df_assy[pd.to_numeric(df_assy["T Weight"], errors="coerce").fillna(0) <= 0]
+                    if not df_zero.empty:
+                        st.warning(f"⚠️ Ditemukan **{len(df_zero)} item Assembly** dengan berat **0.00 kg**. Periksa sebelum kirim ke Exim.")
+
                 building_eq = st.text_input(
                     "Building Equipment",
                     value=f"{meta['project_code']} {meta['bldg_code']} - {meta['bldg_name']}",
