@@ -1,14 +1,16 @@
 import io
 import re
+import zipfile
 
 import pandas as pd
 import streamlit as st
+from openpyxl.styles import Alignment, Border, Font, Side
 
 st.set_page_config(page_title="MTO & Nesting Calculator", layout="wide")
 
 
 # =========================================================
-# BAGIAN 1: LOGIKA DATABASE, BOM & NESTING (1D, 2D & PCS)
+# BAGIAN 1: LOGIKA DATABASE, BOM, NESTING & EXIM SUBCON
 # =========================================================
 
 def baca_database(file_upload):
@@ -102,6 +104,297 @@ def baca_bom_partlist(file_upload):
     return pd.DataFrame(non_grating), pd.DataFrame(grating_vendor)
 
 
+def baca_bom_subcon(file_upload):
+    """Baca sheet 'Assembly list' dan 'Part list' untuk dokumen Exim/Subcon."""
+    file_upload.seek(0)
+    df_meta = pd.read_excel(file_upload, sheet_name="Part list", header=None, nrows=7)
+    meta = {
+        "project_code": str(df_meta.iloc[3, 2]).strip() if pd.notna(df_meta.iloc[3, 2]) else "PROJ",
+        "bldg_code": str(df_meta.iloc[4, 2]).strip() if pd.notna(df_meta.iloc[4, 2]) else "BLDG",
+        "bldg_name": str(df_meta.iloc[2, 2]).strip() if pd.notna(df_meta.iloc[2, 2]) else "Subcon Material",
+        "rev": str(df_meta.iloc[6, 2]).strip() if pd.notna(df_meta.iloc[6, 2]) else "0",
+    }
+
+    file_upload.seek(0)
+    df_part_raw = pd.read_excel(file_upload, sheet_name="Part list", skiprows=9)
+    df_part = df_part_raw.dropna(subset=["PartMark", "Description"]).copy()
+    df_part = df_part[pd.to_numeric(df_part["S/N"], errors="coerce").notna()].copy()
+
+    file_upload.seek(0)
+    df_assy = pd.DataFrame()
+    xls = pd.ExcelFile(file_upload)
+    if "Assembly list" in xls.sheet_names:
+        df_assy_raw = pd.read_excel(xls, sheet_name="Assembly list", skiprows=9)
+        df_assy = df_assy_raw.dropna(subset=["Assembly Mark"]).copy()
+        df_assy = df_assy[pd.to_numeric(df_assy["S/N"], errors="coerce").notna()].copy()
+
+    return meta, df_assy, df_part
+
+
+def format_nama_item_exim(desc, mark, grade=""):
+    """Ubah PL32x655 / PL5x32 / PL5x130 menjadi nama barang rapi seperti dokumen Exim."""
+    d = str(desc).strip()
+    m = str(mark).strip()
+    g = str(grade).strip().lower()
+    if "wb" in g or "grating" in d.lower():
+        return f"GRATING {d.replace('PL', '').strip()}-{m}"
+    if "5x32" in d.replace(" ", ""):
+        return f"BANDING BAR {d.replace('PL', '').strip()}-{m}"
+    if "5x130" in d.replace(" ", ""):
+        return f"KICK PLATE {d.replace('PL', '').strip()}-{m}"
+    return f"{d}-{m}"
+
+
+def _tulis_sheet_exim(
+    wb, sheet_name, data_rows, alamat_vendor, building_eq,
+    pakai_kop=True, is_partlist=False, use_div_formula=False, total_remark="",
+):
+    thin_side = Side(style="thin")
+    border_all = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    font_arial = Font(name="Arial", size=10, bold=False)
+    font_bold = Font(name="Arial", size=10, bold=True)
+    font_title = Font(name="Arial", size=12, bold=True)
+    align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    align_left = Alignment(horizontal="left", vertical="center")
+    align_right = Alignment(horizontal="right", vertical="center")
+
+    ws = wb.create_sheet(title=sheet_name)
+
+    if pakai_kop:
+        start_row = 10
+        data_start = 12
+        ws.merge_cells("B2:J2")
+        ws.merge_cells("B3:J3")
+        ws.merge_cells("B9:N9")
+
+        c_title = ws.cell(row=2, column=2, value="PACKING LIST/INVOICE")
+        c_title.font = font_title
+        c_title.alignment = align_center
+
+        c_dash = ws.cell(row=3, column=2, value="-")
+        c_dash.font = font_arial
+        c_dash.alignment = align_center
+
+        ws.cell(row=4, column=2, value="Kepada Yth:").font = font_arial
+        for idx, baris_al in enumerate(alamat_vendor.splitlines()[:2]):
+            ws.cell(row=6 + idx, column=2, value=baris_al.strip()).font = font_arial
+
+        ws.cell(row=9, column=2, value=f"Building Equipment : {building_eq}").font = font_bold
+
+        widths = {
+            "A": 13.0, "B": 48.1, "C": 30.3, "D": 13.0, "E": 20.0,
+            "F": 10.6, "G": 11.3, "H": 13.0, "I": 13.0, "J": 11.6,
+            "K": 12.9, "L": 20.3, "M": 34.9,
+        }
+    else:
+        start_row = 2
+        data_start = 5
+        ws.merge_cells("B1:N1")
+        ws.cell(row=1, column=2, value=f"Building Equipment : {building_eq}").font = font_bold
+
+        widths = {
+            "A": 2.3, "B": 35.9, "C": 29.4, "D": 10.6, "E": 13.1,
+            "F": 9.6, "G": 13.0, "H": 11.1, "I": 8.0, "J": 10.6,
+            "K": 8.9, "L": 9.0, "M": 45.6,
+        }
+
+    for col_letter, w in widths.items():
+        ws.column_dimensions[col_letter].width = w
+
+    headers_1 = ["Item Code", "Item name", "Grade", "Mark", "Area", "Qty", "UNIT", "TONASE", None, "Harga", None, "Remark"]
+    headers_2 = [None, None, None, None, None, None, None, "Unit (kg)", "Total (kg)", "Unit (Rp) ", "Total (Rp)", None]
+    for c_idx, val in enumerate(headers_1, start=2):
+        cell = ws.cell(row=start_row, column=c_idx, value=val)
+        cell.font = font_arial
+        cell.alignment = align_center
+        cell.border = border_all
+    for c_idx, val in enumerate(headers_2, start=2):
+        cell = ws.cell(row=start_row + 1, column=c_idx, value=val)
+        cell.font = font_arial
+        cell.alignment = align_center
+        cell.border = border_all
+
+    for col_letter in ["B", "C", "D", "E", "F", "G", "H", "M"]:
+        ws.merge_cells(f"{col_letter}{start_row}:{col_letter}{start_row + 1}")
+    ws.merge_cells(f"I{start_row}:J{start_row}")
+    ws.merge_cells(f"K{start_row}:L{start_row}")
+
+    for i, row_vals in enumerate(data_rows):
+        r_num = data_start + i
+        for c_idx, val in enumerate(row_vals, start=2):
+            if (is_partlist or use_div_formula) and c_idx == 9:
+                val = f"=IF(G{r_num}>0,J{r_num}/G{r_num},0)"
+            cell = ws.cell(row=r_num, column=c_idx, value=val)
+            cell.font = font_arial
+            cell.border = border_all
+            if c_idx in (2, 3, 13):
+                cell.alignment = align_left
+            elif c_idx in (4, 5, 8):
+                cell.alignment = align_center
+            else:
+                cell.alignment = align_right
+            if c_idx in (6, 9, 10) and val is not None:
+                cell.number_format = "#,##0.00"
+
+    if data_rows:
+        tot_row = data_start + len(data_rows)
+        last_data_row = tot_row - 1
+        for c_idx in range(2, 14):
+            c = ws.cell(row=tot_row, column=c_idx)
+            c.font = font_bold
+            c.border = border_all
+        label_col = 2 if total_remark else 3
+        ws.cell(row=tot_row, column=label_col, value="Total" if total_remark else "TOTAL").alignment = align_center
+        ws.cell(row=tot_row, column=6, value=f"=SUM(F{data_start}:F{last_data_row})").number_format = "#,##0.00"
+        ws.cell(row=tot_row, column=7, value=f"=SUM(G{data_start}:G{last_data_row})").number_format = "#,##0"
+        ws.cell(row=tot_row, column=10, value=f"=SUM(J{data_start}:J{last_data_row})").number_format = "#,##0.00"
+        if total_remark:
+            ws.cell(row=tot_row, column=13, value=total_remark).alignment = align_left
+
+
+def buat_excel_exim_subcon(
+    meta, df_assy, df_part,
+    alamat_vendor, building_eq,
+    suffix_keluar, suffix_jadi,
+    faktor_berat_keluar=0.92,
+):
+    """Hasilkan Excel 3 sheet untuk Assembly (Grating/Struktur) persis format Exim BAPI."""
+    proj = meta["project_code"]
+    bldg = meta["bldg_code"]
+
+    grade_map = {}
+    for assy, grp in df_part.groupby("AssemblyMark"):
+        wb_rows = grp[grp["Grade"].astype(str).str.lower().str.contains("wb", na=False)]
+        if not wb_rows.empty:
+            grade_map[str(assy).strip()] = str(wb_rows.iloc[0]["Grade"]).strip()
+        else:
+            grade_map[str(assy).strip()] = str(grp.iloc[0]["Grade"]).strip() if pd.notna(grp.iloc[0]["Grade"]) else ""
+
+    rows_keluar = []
+    rows_jadi = []
+
+    if not df_assy.empty:
+        for _, r in df_assy.iterrows():
+            mark = str(r["Assembly Mark"]).strip()
+            prof = str(r["Main Profile"]).strip() if pd.notna(r["Main Profile"]) else ""
+            qty = float(r["Qty"]) if pd.notna(r["Qty"]) else 1.0
+            area = float(r["S/Area"]) if pd.notna(r["S/Area"]) else 0.0
+            wt_unit = float(r["Weight"]) if pd.notna(r["Weight"]) else 0.0
+            wt_tot = float(r["T Weight"]) if pd.notna(r["T Weight"]) else (wt_unit * qty)
+            rem = str(r["Remarks"]).strip() if pd.notna(r["Remarks"]) else ""
+            grade = grade_map.get(mark, "")
+
+            item_name = format_nama_item_exim(prof, mark, grade)
+            code_keluar = f"{proj} {bldg}-{mark} {suffix_keluar}".strip()
+            code_jadi = f"{proj} {bldg}-{mark} {suffix_jadi}".strip()
+
+            rows_keluar.append([
+                code_keluar, item_name, grade, mark, round(area, 2), qty, "PCE",
+                wt_unit * faktor_berat_keluar, wt_tot * faktor_berat_keluar,
+                None, None, rem,
+            ])
+            rows_jadi.append([
+                code_jadi, item_name, grade, mark, round(area, 2), qty, "PCE",
+                round(wt_unit, 2), round(wt_tot, 2),
+                None, None, rem,
+            ])
+
+    rows_part = []
+    for _, r in df_part.iterrows():
+        mark = str(r["AssemblyMark"]).strip() if pd.notna(r["AssemblyMark"]) else ""
+        desc = str(r["Description"]).strip() if pd.notna(r["Description"]) else ""
+        grade = str(r["Grade"]).strip() if pd.notna(r["Grade"]) else ""
+        qty = float(r["Qty"]) if pd.notna(r["Qty"]) else 1.0
+        area = float(r["S/Area"]) if pd.notna(r["S/Area"]) else 0.0
+        wt_tot = float(r["T Weight"]) if pd.notna(r["T Weight"]) else 0.0
+        rem = str(r["Remarks"]).strip() if pd.notna(r["Remarks"]) else ""
+
+        item_name = format_nama_item_exim(desc, mark, grade)
+        code_keluar = f"{proj} {bldg}-{mark} {suffix_keluar}".strip()
+        rows_part.append([
+            code_keluar, item_name, grade, mark, round(area, 2), qty, "PCE",
+            None, wt_tot * faktor_berat_keluar,
+            None, None, rem,
+        ])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        wb = writer.book
+        if "Sheet" in wb.sheetnames:
+            wb.remove(wb["Sheet"])
+        _tulis_sheet_exim(wb, "Barang keluar ke Vendor", rows_keluar, alamat_vendor, building_eq, pakai_kop=True, is_partlist=False)
+        _tulis_sheet_exim(wb, "Barang Jadi dari Vendor", rows_jadi, alamat_vendor, building_eq, pakai_kop=True, is_partlist=False)
+        _tulis_sheet_exim(wb, "Part List Barang Keluar", rows_part, alamat_vendor, building_eq, pakai_kop=False, is_partlist=True)
+
+    buf.seek(0)
+    return buf, len(rows_keluar), len(rows_part)
+
+
+def buat_excel_galv_2sheet(
+    meta, df_items, alamat_vendor, building_eq,
+    suffix_keluar, suffix_jadi, faktor_berat_keluar=0.92,
+):
+    """Hasilkan Excel 2 sheet untuk Plate Packer / Profil Galvanis (Exclude/Include Zinc HDG)."""
+    proj = meta["project_code"]
+    bldg = meta["bldg_code"]
+    rev = meta.get("rev", "0")
+
+    rows_keluar = []
+    rows_jadi = []
+
+    for _, r in df_items.iterrows():
+        part_mark = str(r["PartMark"]).strip() if pd.notna(r["PartMark"]) else ""
+        desc = str(r["Description"]).strip() if pd.notna(r["Description"]) else ""
+        grade = str(r["Grade"]).strip() if pd.notna(r["Grade"]) else ""
+        qty = float(r["Qty"]) if pd.notna(r["Qty"]) else 1.0
+        area = float(r["S/Area"]) if pd.notna(r["S/Area"]) else 0.0
+        wt_unit = float(r["Weight"]) if pd.notna(r["Weight"]) else 0.0
+        wt_tot = float(r["T Weight"]) if pd.notna(r["T Weight"]) else (wt_unit * qty)
+        rem = str(r["Remarks"]).strip() if pd.notna(r["Remarks"]) else ""
+
+        item_name = f"{desc}-{part_mark}"
+        code_keluar = f"{proj} {bldg}_R{rev}-{part_mark}  {suffix_keluar}".strip()
+        code_jadi = f"{proj} {bldg}_R{rev}-{part_mark}  {suffix_jadi}".strip()
+
+        rows_keluar.append([
+            code_keluar, item_name, grade, part_mark, round(area, 2), qty, "PCE",
+            None, wt_tot * faktor_berat_keluar,
+            None, None, rem,
+        ])
+        rows_jadi.append([
+            code_jadi, item_name, grade, part_mark, round(area, 2), qty, "PCE",
+            round(wt_unit, 2), round(wt_tot, 2),
+            None, None, rem,
+        ])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        wb = writer.book
+        if "Sheet" in wb.sheetnames:
+            wb.remove(wb["Sheet"])
+        _tulis_sheet_exim(
+            wb, "Barang keluar ke Vendor", rows_keluar, alamat_vendor, building_eq,
+            pakai_kop=True, is_partlist=False, use_div_formula=True, total_remark="Exclude Zinc HDG ",
+        )
+        _tulis_sheet_exim(
+            wb, "Barang Jadi dari Vendor", rows_jadi, alamat_vendor, building_eq,
+            pakai_kop=True, is_partlist=False, use_div_formula=False, total_remark="Include Zinc HDG ",
+        )
+
+    buf.seek(0)
+    return buf, len(rows_keluar)
+
+
+def grup_label_galv(desc):
+    """Kelompokkan Description BOM menjadi nama grup: 'Plate Packer 1mm', 'Plate Packer 2mm', atau nama profil."""
+    d = str(desc).strip()
+    cocok_pl = re.match(r"^PL\s*(\d+(?:[.,]\d+)?)\s*[xX*]", d, flags=re.IGNORECASE)
+    if cocok_pl:
+        tebal = cocok_pl.group(1).replace(",", ".")
+        return f"Plate Packer {tebal}mm"
+    return d
+
+
 def baca_mr_lama(file_upload):
     """Baca file MR Lama dari semua sheet (format Tab 2 maupun template MR kantor EMI FM-PRJ-01)."""
     xls = pd.ExcelFile(file_upload, engine="openpyxl")
@@ -132,7 +425,6 @@ def baca_mr_lama(file_upload):
             df_lama[kol_code] = df_lama[kol_code].astype(str).str.strip()
             df_lama[kol_qty] = pd.to_numeric(df_lama[kol_qty], errors="coerce")
 
-            # Buang baris kosong dan baris sub-judul seperti "Profile", "Plate", "Accessories"
             df_lama = df_lama[
                 df_lama[kol_code].notna()
                 & (df_lama[kol_code] != "")
@@ -149,7 +441,6 @@ def baca_mr_lama(file_upload):
 
 
 def parse_rules_1d(teks_rules):
-    """Ubah teks 'PROFIL = PANJANG' menjadi list tuple (KEYWORD, PANJANG)."""
     rules = []
     for baris in teks_rules.splitlines():
         baris = baris.strip()
@@ -167,7 +458,6 @@ def parse_rules_1d(teks_rules):
 
 
 def tentukan_stok_1d(kode_atau_desc, rules_1d, stok_default, stok_manual=0.0):
-    """Tentukan panjang stok 1D berdasarkan input manual atau list custom."""
     if stok_manual and stok_manual > 0:
         return float(stok_manual)
     teks = str(kode_atau_desc).upper()
@@ -229,7 +519,6 @@ def nesting_2d(stok_p, stok_l, kerf, potongan):
 
 
 def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l, kerf):
-    """Fungsi inti untuk memproses tabel MTO/BOM menjadi Rekap MR + Cutting List."""
     grup = {}
     for _, r in df_mto.iterrows():
         kw = str(r["Code / Keyword"]).strip()
@@ -268,9 +557,7 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
                 status_match = "✅ OK"
 
         if mode == "1D":
-            stok_p_item = tentukan_stok_1d(
-                f"{code} {desc} {kw}", rules_1d, stok_1d_default, stok_len_manual
-            )
+            stok_p_item = tentukan_stok_1d(f"{code} {desc} {kw}", rules_1d, stok_1d_default, stok_len_manual)
             stok_l_item = 0.0
         elif mode == "2D":
             stok_p_item = stok_wid_manual if stok_wid_manual > 0 else float(stok_2d_p)
@@ -355,11 +642,11 @@ def buat_excel_grating(df_grating):
 
 
 # =========================================================
-# BAGIAN 2: ANTARMUKA WEB (3 TAB RINGKAS)
+# BAGIAN 2: ANTARMUKA WEB (4 TAB)
 # =========================================================
 
-st.title("MTO → Nesting → Rekap Siap Input MR")
-st.caption("Hitung kebutuhan batang/lembar, deteksi Item Code otomatis, dan rekonsiliasi BOM Baru vs MR Lama.")
+st.title("MTO → Nesting → Rekap Siap Input MR & Subcon Exim")
+st.caption("Hitung kebutuhan batang/lembar, deteksi Item Code otomatis, rekonsiliasi BOM vs MR, dan buat dokumen Subcon Kawasan Berikat.")
 
 DEFAULT_RULES_1D_TEXT = """WF = 12000
 H-BEAM = 12000
@@ -414,10 +701,11 @@ with st.sidebar:
 
     default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
 
-tab1, tab2, tab3 = st.tabs([
+tab1, tab2, tab3, tab4 = st.tabs([
     "📝 1. Input MTO",
     "⚙️ 2. Hasil Nesting & Rekap MR",
     "🔄 3. Sinkronisasi BOM & Rekonsiliasi",
+    "📄 4. Dokumen Subcon (Exim)",
 ])
 
 with tab1:
@@ -560,3 +848,119 @@ with tab3:
                     st.error("File MR Lama harus memiliki kolom 'Item Code' (atau 'Code') dan 'Qty.' (atau 'Qty').")
         except Exception as e:
             st.error(f"Gagal membaca BOM: {e}\nPastikan sheet bernama 'Part list' dan library xlrd sudah terpasang.")
+
+with tab4:
+    st.subheader("Generator Dokumen Pendukung Subcon (Exim / Kawasan Berikat)")
+    mode_subcon = st.radio(
+        "Pilih Mode Dokumen Subcon",
+        [
+            "Assembly / Grating (3 Sheet)",
+            "Plate Packer / Profil Galvanis (2 Sheet per Item)",
+        ],
+        horizontal=True,
+    )
+
+    bom_subcon_file = st.file_uploader(
+        "Upload BOM Acuan Subcon (.xls / .xlsx)",
+        type=["xls", "xlsx", "xlsm"],
+        key="bom_subcon_uploader",
+    )
+
+    if bom_subcon_file is not None:
+        try:
+            meta, df_assy, df_part = baca_bom_subcon(bom_subcon_file)
+            st.success(f"BOM Subcon terbaca: **{len(df_assy)} Assembly** & **{len(df_part)} Part**.")
+
+            col1, col2 = st.columns(2)
+            with col1:
+                suffix_keluar = st.text_input("Suffix Kode Barang Keluar", value="FINAL CHECK")
+                suffix_jadi = st.text_input("Suffix Kode Barang Jadi", value="PAINTING")
+                tahap_galv = st.text_input("Tahap (khusus mode Galvanis)", value="Tahap 2")
+            with col2:
+                alamat_vendor = st.text_area(
+                    "Alamat Vendor (Kepada Yth.)",
+                    value="Bekasi International Industrial Estate Blok C5 No.12\nJl. Inti II, Lippo Cikarang, Bekasi 17550",
+                    height=105,
+                )
+                faktor_berat = st.number_input(
+                    "Faktor Berat Keluar (sebelum Galv/Painting)",
+                    value=0.92,
+                    min_value=0.50,
+                    max_value=1.50,
+                    step=0.01,
+                    help="Acuan BAPI: komposisi zinc 8% sehingga berat keluar mentah = 92% (0.92) dari berat jadi.",
+                )
+
+            if mode_subcon == "Assembly / Grating (3 Sheet)":
+                building_eq = st.text_input(
+                    "Building Equipment",
+                    value=f"{meta['project_code']} {meta['bldg_code']} - {meta['bldg_name']}",
+                )
+                excel_exim, jml_assy, jml_part = buat_excel_exim_subcon(
+                    meta, df_assy, df_part,
+                    alamat_vendor, building_eq,
+                    suffix_keluar, suffix_jadi,
+                    faktor_berat_keluar=faktor_berat,
+                )
+                nama_file_out = f"{meta['project_code']} - dok Pendukung Subcon - {meta['bldg_code']}.xlsx"
+                st.download_button(
+                    label=f"📥 Download Excel Exim 3 Sheet ({jml_assy} Assy, {jml_part} Part)",
+                    data=excel_exim,
+                    file_name=nama_file_out,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    type="primary",
+                )
+            else:
+                df_part_galv = df_part.copy()
+                df_part_galv["Grup_Galv"] = df_part_galv["Description"].apply(grup_label_galv)
+                daftar_grup = sorted(df_part_galv["Grup_Galv"].unique().tolist())
+
+                pilih_grup = st.selectbox(
+                    "Pilih Plate Packer / Profil untuk di-download",
+                    ["📦 Download Semua (ZIP)"] + daftar_grup,
+                )
+
+                if pilih_grup == "📦 Download Semua (ZIP)":
+                    zip_buf = io.BytesIO()
+                    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                        for g in daftar_grup:
+                            sub_df = df_part_galv[df_part_galv["Grup_Galv"] == g]
+                            b_eq = f"{meta['project_code']} {g}"
+                            ex_buf, _ = buat_excel_galv_2sheet(
+                                meta, sub_df, alamat_vendor, b_eq,
+                                suffix_keluar, suffix_jadi,
+                                faktor_berat_keluar=faktor_berat,
+                            )
+                            safe_g = g.replace("/", "_").replace("\\", "_")
+                            fname = f"{meta['project_code']} - dok Pendukung PO Galv {tahap_galv}- {safe_g}.xlsx"
+                            zf.writestr(fname, ex_buf.getvalue())
+                    zip_buf.seek(0)
+                    st.download_button(
+                        label=f"📥 Download Semua Dokumen Galvanis (.zip - {len(daftar_grup)} File Excel)",
+                        data=zip_buf,
+                        file_name=f"{meta['project_code']} - dok Pendukung PO Galv {tahap_galv}.zip",
+                        mime="application/zip",
+                        type="primary",
+                    )
+                else:
+                    sub_df = df_part_galv[df_part_galv["Grup_Galv"] == pilih_grup]
+                    b_eq = f"{meta['project_code']} {pilih_grup}"
+                    ex_buf, jml_item = buat_excel_galv_2sheet(
+                        meta, sub_df, alamat_vendor, b_eq,
+                        suffix_keluar, suffix_jadi,
+                        faktor_berat_keluar=faktor_berat,
+                    )
+                    safe_g = pilih_grup.replace("/", "_").replace("\\", "_")
+                    nama_file_out = f"{meta['project_code']} - dok Pendukung PO Galv {tahap_galv}- {safe_g}.xlsx"
+                    st.download_button(
+                        label=f"📥 Download Excel 2 Sheet: {pilih_grup} ({jml_item} Item)",
+                        data=ex_buf,
+                        file_name=nama_file_out,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        type="primary",
+                    )
+                    with st.expander(f"Preview Item: {pilih_grup}"):
+                        st.dataframe(sub_df[["PartMark", "Description", "Grade", "Qty", "S/Area", "Weight", "T Weight", "Remarks"]], use_container_width=True, hide_index=True)
+
+        except Exception as e:
+            st.error(f"Gagal membaca BOM Subcon: {e}\nPastikan file memiliki sheet 'Part list'.")
