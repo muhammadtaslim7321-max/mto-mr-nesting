@@ -1,5 +1,7 @@
 import io
+import json
 import re
+import tempfile
 import zipfile
 
 import pandas as pd
@@ -660,11 +662,11 @@ def buat_excel_grating(df_grating):
 
 
 # =========================================================
-# BAGIAN 2: ANTARMUKA WEB (4 TAB + PANEL ATAS TANPA SIDEBAR)
+# BAGIAN 2: ANTARMUKA WEB (5 TAB + PANEL ATAS TANPA SIDEBAR)
 # =========================================================
 
 st.title("Material Control & Nesting Tool")
-st.caption("Perhitungan MTO, Nesting, Rekonsiliasi BOM vs MR, dan Dokumen Subcon Kawasan Berikat.")
+st.caption("Perhitungan MTO, Nesting, Rekonsiliasi BOM vs MR, Dokumen Subcon Kawasan Berikat, & AI Reader.")
 
 DEFAULT_RULES_1D_TEXT = """WF = 12000
 H-BEAM = 12000
@@ -729,15 +731,16 @@ with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik u
             )
         rules_1d_list = parse_rules_1d(rules_1d_text)
 
-tab1, tab2, tab3, tab4 = st.tabs([
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📝 1. Input MTO",
     "⚙️ 2. Hasil Nesting & Rekap MR",
     "🔄 3. Sinkronisasi BOM & Rekonsiliasi",
     "📄 4. Dokumen Subcon (Exim)",
+    "🤖 5. AI Reader (PDF / IFC / CSV)",
 ])
 
 with tab1:
-    st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)**.")
+    st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)** / **Tab 5 (AI Reader)**.")
     st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan pengaturan. Isi angka jika ada ukuran khusus di luar daftar.")
     if "mto_df" not in st.session_state:
         st.session_state["mto_df"] = pd.DataFrame([
@@ -888,7 +891,6 @@ with tab4:
         horizontal=True,
     )
 
-    # Parameter diletakkan di atas sebelum Upload BOM agar mudah diubah untuk banyak file
     col1, col2 = st.columns(2)
     with col1:
         suffix_keluar = st.text_input("Suffix Kode Barang Keluar", value="FINAL CHECK", key="subcon_suffix_keluar")
@@ -1029,3 +1031,120 @@ with tab4:
 
         except Exception as e:
             st.error(f"Gagal membaca BOM Subcon: {e}\nPastikan file memiliki sheet 'Part list'.")
+
+with tab5:
+    st.subheader("AI Reader: Ekstrak MTO dari Gambar Kerja & Multi-File")
+    st.caption("Mendukung **PDF, PNG, JPG** (dibaca AI Gemini), **IFC** (Trimble Connect), serta **CSV/Excel** (export Navisworks/AutoCAD). Untuk file `.dwg`/`.nwd`/`.nws`, export dulu ke PDF atau CSV.")
+
+    api_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+    if not api_key:
+        api_key = st.text_input(
+            "Gemini API Key (kosongkan jika sudah disimpan di Streamlit Secrets)",
+            type="password",
+            key="ai_manual_key",
+        )
+
+    uploaded_ai = st.file_uploader(
+        "Upload File Gambar Kerja / Model / Export",
+        type=["pdf", "png", "jpg", "jpeg", "ifc", "csv", "xlsx", "xls"],
+        key="ai_multi_uploader",
+    )
+
+    if uploaded_ai is not None:
+        ext = uploaded_ai.name.split(".")[-1].lower()
+
+        if ext in ["pdf", "png", "jpg", "jpeg"]:
+            if not api_key:
+                st.warning("Masukkan `GEMINI_API_KEY` terlebih dahulu di Secrets atau kolom di atas untuk membaca PDF/gambar.")
+            elif st.button("🤖 Analisa Gambar dengan AI & Buat Tabel MTO", type="primary"):
+                with st.spinner("AI sedang membaca gambar kerja dan menyusun tabel MTO..."):
+                    try:
+                        from google import genai
+                        from google.genai import types
+
+                        client = genai.Client(api_key=api_key)
+                        file_bytes = uploaded_ai.read()
+                        mime_map = {
+                            "pdf": "application/pdf",
+                            "png": "image/png",
+                            "jpg": "image/jpeg",
+                            "jpeg": "image/jpeg",
+                        }
+                        prompt = """Baca gambar kerja teknik sipil / struktur baja ini.
+Ekstrak semua material yang bisa dijadikan MTO ke dalam format JSON array murni (tanpa teks lain, tanpa markdown).
+Setiap objek wajib punya key:
+- "Reff Dwg" (string, nomor gambar/mark)
+- "Code / Keyword" (string, contoh: "WF 200x100", "UNP 100", "PL10", "BM12x35")
+- "Grade" (string, contoh: "SS400", "SM490YB", atau "")
+- "Mode" (string, "1D" untuk profil panjang, "2D" untuk plat, "PCS" untuk baut/clip)
+- "Length (mm)" (number)
+- "Width (mm)" (number, 0 jika bukan plat)
+- "Qty" (integer)
+- "Remarks" (string, catatan tambahan/partmark/finish)"""
+
+                        resp = client.models.generate_content(
+                            model="gemini-2.5-flash",
+                            contents=[
+                                types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
+                                prompt,
+                            ],
+                        )
+                        raw_txt = resp.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                        df_ai = pd.DataFrame(json.loads(raw_txt))
+                        df_ai["Stok Length (mm)"] = 0.0
+                        df_ai["Stok Width (mm)"] = 0.0
+                        st.session_state["ai_mto_df"] = df_ai
+                        st.success(f"AI berhasil mengekstrak **{len(df_ai)} baris** material!")
+                    except Exception as e:
+                        st.error(f"Gagal memproses dengan AI: {e}")
+
+        elif ext == "ifc":
+            st.info("File `.ifc` terdeteksi! Data akan dibaca langsung dari atribut 3D model menggunakan `ifcopenshell`.")
+            if st.button("📐 Ekstrak Data dari File IFC", type="primary"):
+                try:
+                    import ifcopenshell
+
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
+                        tmp.write(uploaded_ai.read())
+                        tmp_path = tmp.name
+
+                    model = ifcopenshell.open(tmp_path)
+                    rows_ifc = []
+                    for el in model.by_type("IfcElement"):
+                        if el.is_a("IfcBeam") or el.is_a("IfcColumn") or el.is_a("IfcPlate") or el.is_a("IfcMember"):
+                            name = el.Name or ""
+                            obj_type = el.ObjectType or ""
+                            rows_ifc.append({
+                                "Reff Dwg": el.Tag or el.GlobalId[:8],
+                                "Code / Keyword": obj_type if obj_type else name,
+                                "Grade": "",
+                                "Mode": "2D" if el.is_a("IfcPlate") else "1D",
+                                "Length (mm)": 0.0,
+                                "Width (mm)": 0.0,
+                                "Qty": 1,
+                                "Stok Length (mm)": 0.0,
+                                "Stok Width (mm)": 0.0,
+                                "Remarks": f"{el.is_a()} | {name}",
+                            })
+                    st.session_state["ai_mto_df"] = pd.DataFrame(rows_ifc)
+                    st.success(f"Berhasil membaca **{len(rows_ifc)} elemen** dari model IFC.")
+                except Exception as e:
+                    st.error(f"Gagal membaca IFC: {e}")
+
+        elif ext in ["csv", "xlsx", "xls"]:
+            df_in = pd.read_csv(uploaded_ai) if ext == "csv" else pd.read_excel(uploaded_ai)
+            st.dataframe(df_in.head(20), use_container_width=True, hide_index=True)
+            st.info("File tabel terbaca. Kalau formatnya sesuai BOM EMI, langsung proses di **Tab 3**.")
+
+    if "ai_mto_df" in st.session_state and not st.session_state["ai_mto_df"].empty:
+        st.subheader("Preview Hasil Ekstraksi (Silakan Edit Jika Perlu)")
+        edited_ai = st.data_editor(
+            st.session_state["ai_mto_df"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="editor_ai_mto",
+        )
+        if st.button("➡️ Kirim Hasil ke Tab 1 (Input MTO)", type="primary"):
+            st.session_state["mto_df"] = edited_ai
+            st.success("Berhasil dikirim! Silakan buka **Tab 1** atau langsung klik Proses di **Tab 2**.")
