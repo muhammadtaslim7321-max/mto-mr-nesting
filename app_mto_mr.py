@@ -103,30 +103,49 @@ def baca_bom_partlist(file_upload):
 
 
 def baca_mr_lama(file_upload):
-    """Baca file MR Lama baik format hasil download Tab 2 maupun template MR kantor EMI (FM-PRJ-01)."""
-    df_raw = pd.read_excel(file_upload, header=None, engine="openpyxl")
-    header_idx = None
+    """Baca file MR Lama dari semua sheet (format Tab 2 maupun template MR kantor EMI FM-PRJ-01)."""
+    xls = pd.ExcelFile(file_upload, engine="openpyxl")
 
-    for i in range(min(30, len(df_raw))):
-        row_vals = [str(v).strip().lower() for v in df_raw.iloc[i].values]
-        punya_code = any(v in ("code", "item code") for v in row_vals)
-        punya_qty = any(v in ("qty.", "qty") for v in row_vals)
-        if punya_code and punya_qty:
-            header_idx = i
-            break
+    for sheet in xls.sheet_names:
+        df_raw = pd.read_excel(xls, sheet_name=sheet, header=None)
+        header_idx = None
+        kol_code_idx = None
+        kol_qty_idx = None
 
-    if header_idx is not None:
-        df_lama = df_raw.iloc[header_idx + 1:].copy()
-        df_lama.columns = [str(v).strip() for v in df_raw.iloc[header_idx].values]
-    else:
-        df_lama = pd.read_excel(file_upload, engine="openpyxl")
-        df_lama.columns = [str(c).strip() for c in df_lama.columns]
+        for i in range(min(40, len(df_raw))):
+            row_vals = [re.sub(r"\s+", " ", str(v)).strip().lower() for v in df_raw.iloc[i].values]
+            c_idx = next((idx for idx, v in enumerate(row_vals) if v in ("code", "item code", "kode", "kode barang")), None)
+            q_idx = next((idx for idx, v in enumerate(row_vals) if v in ("qty.", "qty", "quantity") or v.startswith("qty")), None)
+            if c_idx is not None and q_idx is not None:
+                header_idx = i
+                kol_code_idx = c_idx
+                kol_qty_idx = q_idx
+                break
 
-    kol_code = "Item Code" if "Item Code" in df_lama.columns else ("Code" if "Code" in df_lama.columns else None)
-    kol_qty = "Qty." if "Qty." in df_lama.columns else ("Qty" if "Qty" in df_lama.columns else None)
+        if header_idx is not None:
+            df_lama = df_raw.iloc[header_idx + 1:].copy()
+            cols = [re.sub(r"\s+", " ", str(v)).strip() for v in df_raw.iloc[header_idx].values]
+            df_lama.columns = cols
+            kol_code = cols[kol_code_idx]
+            kol_qty = cols[kol_qty_idx]
 
-    if not kol_code or not kol_qty:
-        return None, None, None
+            df_lama[kol_code] = df_lama[kol_code].astype(str).str.strip()
+            df_lama[kol_qty] = pd.to_numeric(df_lama[kol_qty], errors="coerce")
+
+            # Buang baris kosong dan baris sub-judul seperti "Profile", "Plate", "Accessories"
+            df_lama = df_lama[
+                df_lama[kol_code].notna()
+                & (df_lama[kol_code] != "")
+                & (df_lama[kol_code].str.lower() != "nan")
+                & df_lama[kol_qty].notna()
+                & (df_lama[kol_qty] > 0)
+            ].copy()
+
+            if not df_lama.empty:
+                return df_lama, kol_code, kol_qty
+
+    st.info(f"Sheet yang ditemukan di file MR: {', '.join(xls.sheet_names)}")
+    return None, None, None
 
     df_lama[kol_code] = df_lama[kol_code].astype(str).str.strip()
     df_lama[kol_qty] = pd.to_numeric(df_lama[kol_qty], errors="coerce")
