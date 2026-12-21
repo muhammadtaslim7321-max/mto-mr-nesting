@@ -1135,7 +1135,7 @@ Setiap objek wajib punya key:
                         return ""
 
                     def _ambil_dimensi_qto(elem):
-                        qsets = ifcopenshell.util.element.get_psets(elem, qto_only=True)
+                        qsets = ifcopenshell.util.element.get_psets(elem, qtos_only=True)
                         length_mm, width_mm = 0.0, 0.0
                         keys_l = ("Length", "NetLength", "NominalLength", "GrossLength")
                         keys_w = ("Width", "NetWidth", "NominalWidth", "GrossWidth")
