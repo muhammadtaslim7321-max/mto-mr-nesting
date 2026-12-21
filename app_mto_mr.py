@@ -102,6 +102,47 @@ def baca_bom_partlist(file_upload):
     return pd.DataFrame(non_grating), pd.DataFrame(grating_vendor)
 
 
+def baca_mr_lama(file_upload):
+    """Baca file MR Lama baik format hasil download Tab 2 maupun template MR kantor EMI (FM-PRJ-01)."""
+    df_raw = pd.read_excel(file_upload, header=None, engine="openpyxl")
+    header_idx = None
+
+    for i in range(min(30, len(df_raw))):
+        row_vals = [str(v).strip().lower() for v in df_raw.iloc[i].values]
+        punya_code = any(v in ("code", "item code") for v in row_vals)
+        punya_qty = any(v in ("qty.", "qty") for v in row_vals)
+        if punya_code and punya_qty:
+            header_idx = i
+            break
+
+    if header_idx is not None:
+        df_lama = df_raw.iloc[header_idx + 1:].copy()
+        df_lama.columns = [str(v).strip() for v in df_raw.iloc[header_idx].values]
+    else:
+        df_lama = pd.read_excel(file_upload, engine="openpyxl")
+        df_lama.columns = [str(c).strip() for c in df_lama.columns]
+
+    kol_code = "Item Code" if "Item Code" in df_lama.columns else ("Code" if "Code" in df_lama.columns else None)
+    kol_qty = "Qty." if "Qty." in df_lama.columns else ("Qty" if "Qty" in df_lama.columns else None)
+
+    if not kol_code or not kol_qty:
+        return None, None, None
+
+    df_lama[kol_code] = df_lama[kol_code].astype(str).str.strip()
+    df_lama[kol_qty] = pd.to_numeric(df_lama[kol_qty], errors="coerce")
+
+    # Buang baris kosong dan baris sub-judul seperti "Profile", "Plate", "Accessories"
+    df_lama = df_lama[
+        df_lama[kol_code].notna()
+        & (df_lama[kol_code] != "")
+        & (df_lama[kol_code].str.lower() != "nan")
+        & df_lama[kol_qty].notna()
+        & (df_lama[kol_qty] > 0)
+    ].copy()
+
+    return df_lama, kol_code, kol_qty
+
+
 def parse_rules_1d(teks_rules):
     """Ubah teks 'PROFIL = PANJANG' menjadi list tuple (KEYWORD, PANJANG)."""
     rules = []
@@ -447,7 +488,7 @@ with tab3:
 
             st.divider()
             st.subheader("2. Rekonsiliasi: BOM Baru vs MR Lama")
-            st.caption("Upload file rekap MR Lama (.xlsx hasil download Tab 2 sebelumnya, atau Excel yang punya kolom 'Item Code' dan 'Qty.').")
+            st.caption("Bisa langsung upload file MR kantor EMI (`FM-PRJ-01`) atau file rekap hasil download Tab 2.")
             mr_lama_file = st.file_uploader("Upload Rekap MR Lama (.xlsx)", type=["xlsx", "xlsm"], key="mr_lama_uploader")
             if mr_lama_file is not None and not df_bom_mto.empty:
                 db = st.session_state.get("db", pd.DataFrame())
@@ -456,11 +497,9 @@ with tab3:
                     rules_1d_list, default_stok_1d,
                     default_stok_2d_p, default_stok_2d_l, default_kerf
                 )
-                df_lama = pd.read_excel(mr_lama_file, engine="openpyxl")
-                kol_code = "Item Code" if "Item Code" in df_lama.columns else ("Code" if "Code" in df_lama.columns else None)
-                kol_qty = "Qty." if "Qty." in df_lama.columns else ("Qty" if "Qty" in df_lama.columns else None)
+                df_lama, kol_code, kol_qty = baca_mr_lama(mr_lama_file)
 
-                if kol_code and kol_qty:
+                if kol_code and kol_qty and df_lama is not None:
                     lama_grp = df_lama.groupby(kol_code, as_index=False)[kol_qty].sum().rename(
                         columns={kol_code: "Item Code", kol_qty: "Qty MR Lama"}
                     )
