@@ -637,48 +637,57 @@ PIPE = 6000
 CHS = 6000
 SHS = 6000"""
 
-with st.sidebar:
-    st.header("1. Database Material")
-    db_file = st.file_uploader("Upload Database Excel (.xlsx)", type=["xlsx", "xlsm"])
-    if db_file is not None:
-        st.session_state["db"] = baca_database(db_file)
-        st.success(f"{len(st.session_state['db'])} material dimuat.")
-    elif "db" not in st.session_state:
-        st.info("Upload database material agar Item Code, Grade, dan Berat otomatis tertarik.")
+with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik untuk buka / tutup)", expanded=("db" not in st.session_state)):
+    col_db, col_std = st.columns([1.2, 1.8], gap="large")
 
-    st.divider()
-    st.header("2. Ukuran Standart")
+    with col_db:
+        st.markdown("#### 1. Database Material")
+        db_file = st.file_uploader("Upload Database Excel (.xlsx)", type=["xlsx", "xlsm"], key="db_uploader")
+        if db_file is not None:
+            st.session_state["db"] = baca_database(db_file)
+            st.success(f"✅ {len(st.session_state['db'])} material berhasil dimuat.")
+        elif "db" in st.session_state:
+            st.success(f"✅ Database aktif: {len(st.session_state['db'])} material.")
+        else:
+            st.info("Upload database material agar Item Code, Grade, dan Berat otomatis tertarik.")
 
-    with st.expander("📋 Atur List Custom 1D (Klik untuk edit)", expanded=False):
-        st.caption("Format: `PROFIL = PANJANG` (satu per baris). Tidak akan hilang saat pindah tab.")
-        rules_1d_text = st.text_area(
-            "Daftar Ukuran Standart 1D",
-            value=DEFAULT_RULES_1D_TEXT,
-            height=220,
-            key="rules_1d_text",
-            label_visibility="collapsed",
-        )
-    rules_1d_list = parse_rules_1d(rules_1d_text)
+    with col_std:
+        st.markdown("#### 2. Ukuran Standart & Kerf")
+        c_s1, c_s2, c_s3 = st.columns(3)
+        with c_s1:
+            default_stok_1d = st.number_input("Default 1D (mm)", value=6000.0, step=1000.0)
+        with c_s2:
+            opsi_plate = st.selectbox(
+                "Plate Default (2D)",
+                ["1800 x 6000", "1829 x 6029", "1800 x 12000", "Custom"],
+                index=0,
+            )
+        with c_s3:
+            default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
 
-    default_stok_1d = st.number_input("Default 1D Lainnya (mm)", value=6000.0, step=1000.0)
+        if opsi_plate == "1800 x 6000":
+            default_stok_2d_p, default_stok_2d_l = 1800.0, 6000.0
+        elif opsi_plate == "1829 x 6029":
+            default_stok_2d_p, default_stok_2d_l = 1829.0, 6029.0
+        elif opsi_plate == "1800 x 12000":
+            default_stok_2d_p, default_stok_2d_l = 1800.0, 12000.0
+        else:
+            c_p1, c_p2 = st.columns(2)
+            with c_p1:
+                default_stok_2d_p = st.number_input("Plate Width (mm)", value=1800.0, step=100.0)
+            with c_p2:
+                default_stok_2d_l = st.number_input("Plate Length (mm)", value=6000.0, step=100.0)
 
-    opsi_plate = st.selectbox(
-        "Ukuran Standart Plate Default (2D)",
-        ["1800 x 6000", "1829 x 6029", "1800 x 12000", "Custom"],
-        index=0,
-    )
-    if opsi_plate == "1800 x 6000":
-        default_stok_2d_p, default_stok_2d_l = 1800.0, 6000.0
-    elif opsi_plate == "1829 x 6029":
-        default_stok_2d_p, default_stok_2d_l = 1829.0, 6029.0
-    elif opsi_plate == "1800 x 12000":
-        default_stok_2d_p, default_stok_2d_l = 1800.0, 12000.0
-    else:
-        default_stok_2d_p = st.number_input("Plate Width (mm)", value=1800.0, step=100.0)
-        default_stok_2d_l = st.number_input("Plate Length (mm)", value=6000.0, step=100.0)
-
-    default_kerf = st.number_input("Kerf / Sayatan (mm)", value=3.0, step=0.5)
-
+        with st.popover("📋 Atur List Custom 1D (WF, H-BEAM, UNP, dll.)"):
+            st.caption("Format: `PROFIL = PANJANG` (satu per baris).")
+            rules_1d_text = st.text_area(
+                "Daftar Ukuran Standart 1D",
+                value=DEFAULT_RULES_1D_TEXT,
+                height=200,
+                key="rules_1d_text",
+                label_visibility="collapsed",
+            )
+        rules_1d_list = parse_rules_1d(rules_1d_text)
 tab1, tab2, tab3, tab4 = st.tabs([
     "📝 1. Input MTO",
     "⚙️ 2. Hasil Nesting & Rekap MR",
