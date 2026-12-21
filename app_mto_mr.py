@@ -1173,13 +1173,29 @@ Setiap objek wajib punya key:
 - "Qty" (integer)
 - "Remarks" (string, catatan tambahan/partmark/finish)"""
 
-                        resp = client.models.generate_content(
-                            model="gemini-2.5-flash",
-                            contents=[
-                                types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
-                                prompt,
-                            ],
-                        )
+                        model_candidates = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+]
+resp = None
+last_err = None
+for m_name in model_candidates:
+    try:
+        resp = client.models.generate_content(
+            model=m_name,
+            contents=[
+                types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
+                prompt,
+            ],
+        )
+        break
+    except Exception as err:
+        last_err = err
+        if "404" not in str(err) and "NOT_FOUND" not in str(err):
+            raise
+if resp is None:
+    raise last_err
                         raw_txt = resp.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                         df_ai = pd.DataFrame(json.loads(raw_txt))
                         df_ai["Stok Length (mm)"] = 0.0
