@@ -1099,33 +1099,111 @@ Setiap objek wajib punya key:
                         st.error(f"Gagal memproses dengan AI: {e}")
 
         elif ext == "ifc":
-            st.info("File `.ifc` terdeteksi! Data akan dibaca langsung dari atribut 3D model menggunakan `ifcopenshell`.")
+            st.info("File `.ifc` terdeteksi! Data akan dibaca dari atribut, Qto/Pset, material, dan fallback geometri.")
             if st.button("📐 Ekstrak Data dari File IFC", type="primary"):
                 try:
                     import ifcopenshell
+                    import ifcopenshell.geom
+                    import ifcopenshell.util.element
+                    import ifcopenshell.util.unit
 
                     with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
                         tmp.write(uploaded_ai.read())
                         tmp_path = tmp.name
 
                     model = ifcopenshell.open(tmp_path)
+                    scale_to_mm = ifcopenshell.util.unit.calculate_unit_scale(model) * 1000.0
+
+                    settings = ifcopenshell.geom.settings()
+                    settings.set(settings.USE_WORLD_COORDS, True)
+
+                    def _to_float(val):
+                        try:
+                            return float(val)
+                        except (TypeError, ValueError):
+                            return None
+
+                    def _ambil_grade(elem):
+                        mat = ifcopenshell.util.element.get_material(elem)
+                        if mat is None:
+                            return ""
+                        if hasattr(mat, "Name") and mat.Name:
+                            return str(mat.Name).strip()
+                        if hasattr(mat, "Materials") and mat.Materials:
+                            names = [getattr(m, "Name", "") for m in mat.Materials if getattr(m, "Name", "")]
+                            return ", ".join(dict.fromkeys(names))
+                        return ""
+
+                    def _ambil_dimensi_qto(elem):
+                        qsets = ifcopenshell.util.element.get_psets(elem, qto_only=True)
+                        length_mm, width_mm = 0.0, 0.0
+                        keys_l = ("Length", "NetLength", "NominalLength", "GrossLength")
+                        keys_w = ("Width", "NetWidth", "NominalWidth", "GrossWidth")
+                        for _, props in qsets.items():
+                            if not isinstance(props, dict):
+                                continue
+                            for k in keys_l:
+                                if k in props and length_mm <= 0:
+                                    v = _to_float(props[k])
+                                    if v and v > 0:
+                                        length_mm = v * scale_to_mm
+                            for k in keys_w:
+                                if k in props and width_mm <= 0:
+                                    v = _to_float(props[k])
+                                    if v and v > 0:
+                                        width_mm = v * scale_to_mm
+                        return round(length_mm, 1), round(width_mm, 1)
+
+                    def _ambil_bbox_dim(elem):
+                        try:
+                            shape = ifcopenshell.geom.create_shape(settings, elem)
+                            verts = shape.geometry.verts
+                            if not verts or len(verts) < 3:
+                                return 0.0, 0.0
+                            xs = verts[0::3]
+                            ys = verts[1::3]
+                            zs = verts[2::3]
+                            dims = sorted([
+                                (max(xs) - min(xs)) * 1000.0,
+                                (max(ys) - min(ys)) * 1000.0,
+                                (max(zs) - min(zs)) * 1000.0,
+                            ], reverse=True)
+                            return round(dims[0], 1), round(dims[1], 1)
+                        except Exception:
+                            return 0.0, 0.0
+
                     rows_ifc = []
+                    target_types = ("IfcBeam", "IfcColumn", "IfcPlate", "IfcMember")
                     for el in model.by_type("IfcElement"):
-                        if el.is_a("IfcBeam") or el.is_a("IfcColumn") or el.is_a("IfcPlate") or el.is_a("IfcMember"):
-                            name = el.Name or ""
-                            obj_type = el.ObjectType or ""
-                            rows_ifc.append({
-                                "Reff Dwg": el.Tag or el.GlobalId[:8],
-                                "Code / Keyword": obj_type if obj_type else name,
-                                "Grade": "",
-                                "Mode": "2D" if el.is_a("IfcPlate") else "1D",
-                                "Length (mm)": 0.0,
-                                "Width (mm)": 0.0,
-                                "Qty": 1,
-                                "Stok Length (mm)": 0.0,
-                                "Stok Width (mm)": 0.0,
-                                "Remarks": f"{el.is_a()} | {name}",
-                            })
+                        if not any(el.is_a(t) for t in target_types):
+                            continue
+                        name = el.Name or ""
+                        obj_type = el.ObjectType or ""
+                        grade = _ambil_grade(el)
+                        length_mm, width_mm = _ambil_dimensi_qto(el)
+                        sumber_dim = "Qto"
+
+                        if length_mm <= 0:
+                            bb_l, bb_w = _ambil_bbox_dim(el)
+                            if bb_l > 0:
+                                length_mm = bb_l
+                                if el.is_a("IfcPlate") and width_mm <= 0:
+                                    width_mm = bb_w
+                                sumber_dim = "BBox"
+
+                        rows_ifc.append({
+                            "Reff Dwg": el.Tag or el.GlobalId[:8],
+                            "Code / Keyword": obj_type if obj_type else name,
+                            "Grade": grade,
+                            "Mode": "2D" if el.is_a("IfcPlate") else "1D",
+                            "Length (mm)": length_mm,
+                            "Width (mm)" if el.is_a("IfcPlate") else "Width (mm)": width_mm if el.is_a("IfcPlate") else 0.0,
+                            "Qty": 1,
+                            "Stok Length (mm)": 0.0,
+                            "Stok Width (mm)": 0.0,
+                            "Remarks": f"{el.is_a()} | {name} | dim:{sumber_dim}",
+                        })
+
                     st.session_state["ai_mto_df"] = pd.DataFrame(rows_ifc)
                     st.success(f"Berhasil membaca **{len(rows_ifc)} elemen** dari model IFC.")
                 except Exception as e:
