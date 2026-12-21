@@ -1172,23 +1172,62 @@ Setiap objek wajib punya key:
 - "Width (mm)" (number, 0 jika bukan plat)
 - "Qty" (integer)
 - "Remarks" (string, catatan tambahan/partmark/finish)"""
+try:
+                        from google import genai
+                        from google.genai import types
+
+                        client = genai.Client(api_key=api_key)
+                        file_bytes = uploaded_ai.read()
+                        mime_map = {
+                            "pdf": "application/pdf",
+                            "png": "image/png",
+                            "jpg": "image/jpeg",
+                            "jpeg": "image/jpeg",
+                        }
+                        prompt = """Baca gambar kerja teknik sipil / struktur baja ini.
+Ekstrak semua material yang bisa dijadikan MTO ke dalam format JSON array murni (tanpa teks lain, tanpa markdown).
+Setiap objek wajib punya key:
+- "Reff Dwg" (string, nomor gambar/mark)
+- "Code / Keyword" (string, contoh: "WF 200x100", "UNP 100", "PL10", "BM12x35")
+- "Grade" (string, contoh: "SS400", "SM490YB", atau "")
+- "Mode" (string, "1D" untuk profil panjang, "2D" untuk plat, "PCS" untuk baut/clip)
+- "Length (mm)" (number)
+- "Width (mm)" (number, 0 jika bukan plat)
+- "Qty" (integer)
+- "Remarks" (string, catatan tambahan/partmark/finish)"""
 
                         model_candidates = [
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-]
-resp = None
-last_err = None
-for m_name in model_candidates:
-    try:
-        resp = client.models.generate_content(
-            model=m_name,
-            contents=[
-                types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
-                prompt,
-            ],
-        )
+                            "gemini-3.5-flash-lite",
+                            "gemini-2.5-flash-lite",
+                            "gemini-2.0-flash",
+                        ]
+                        resp = None
+                        last_err = None
+                        for m_name in model_candidates:
+                            try:
+                                resp = client.models.generate_content(
+                                    model=m_name,
+                                    contents=[
+                                        types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
+                                        prompt,
+                                    ],
+                                )
+                                break
+                            except Exception as err:
+                                last_err = err
+                                if "404" not in str(err) and "NOT_FOUND" not in str(err):
+                                    raise
+                        if resp is None:
+                            raise last_err
+
+                        raw_txt = resp.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                        df_ai = pd.DataFrame(json.loads(raw_txt))
+                        df_ai["Stok Length (mm)"] = 0.0
+                        df_ai["Stok Width (mm)"] = 0.0
+                        st.session_state["ai_mto_df"] = df_ai
+                        st.success(f"AI berhasil mengekstrak **{len(df_ai)} baris** material!")
+                    except Exception as e:
+                        st.error(f"Gagal memproses dengan AI: {e}")
         break
     except Exception as err:
         last_err = err
