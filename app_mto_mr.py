@@ -28,6 +28,21 @@ def is_fastener_item(teks):
     return any(k in t for k in kata_kunci)
 
 
+def parse_plate_spec(teks):
+    """Parse PL16x40 / PLT10x140 / PL 8 * 96 -> (tebal_str, lebar_float) atau None."""
+    s = str(teks).strip()
+    m = re.match(
+        r"^(?:PLT?|PLAT|PELAT)\s*(\d+(?:[.,]\d+)?)\s*[xX*@]\s*(\d+(?:[.,]\d+)?)",
+        s,
+        flags=re.IGNORECASE,
+    )
+    if not m:
+        return None
+    tebal = m.group(1).replace(",", ".")
+    lebar = float(m.group(2).replace(",", "."))
+    return tebal, lebar
+
+
 def normalisasi_keyword_mto(kw):
     """Normalisasi alias profil IFC ke format kode database (contoh: ROUND_BAR_Ø10 -> RB10)."""
     s = str(kw).strip()
@@ -138,10 +153,9 @@ def baca_bom_partlist(file_upload):
                 "Remarks": remarks,
             })
         else:
-            cocok_pl = re.match(r"^PL\s*(\d+(?:[.,]\d+)?)\s*[xX*]\s*(\d+(?:[.,]\d+)?)$", desc)
-            if cocok_pl:
-                tebal = cocok_pl.group(1).replace(",", ".")
-                lebar = float(cocok_pl.group(2).replace(",", "."))
+            spec_pl = parse_plate_spec(desc)
+            if spec_pl:
+                tebal, lebar = spec_pl
                 keyword = f"PL{tebal}"
                 mode = "2D"
             else:
@@ -458,10 +472,9 @@ def buat_excel_galv_2sheet(
 def grup_label_galv(desc):
     """Kelompokkan Description BOM menjadi nama grup: 'Plate Packer 1mm', 'Plate Packer 2mm', atau nama profil."""
     d = str(desc).strip()
-    cocok_pl = re.match(r"^PL\s*(\d+(?:[.,]\d+)?)\s*[xX*]", d, flags=re.IGNORECASE)
-    if cocok_pl:
-        tebal = cocok_pl.group(1).replace(",", ".")
-        return f"Plate Packer {tebal}mm"
+    spec_pl = parse_plate_spec(d)
+    if spec_pl:
+        return f"Plate Packer {spec_pl[0]}mm"
     return d
 
 
@@ -602,8 +615,14 @@ def proses_mto_ke_mr(df_mto, db, rules_1d, stok_1d_default, stok_2d_p, stok_2d_l
 
         kw_up = kw.upper()
         is_fastener = is_fastener_item(kw_up)
+        spec_pl = parse_plate_spec(kw)
 
-        if p_wid > 0:
+        if spec_pl:
+            kw = f"PL{spec_pl[0]}"
+            if p_wid <= 0:
+                p_wid = spec_pl[1]
+            mode = "2D"
+        elif p_wid > 0:
             mode = "2D"
         elif is_fastener:
             mode = "PCS"
@@ -1266,13 +1285,28 @@ Setiap objek wajib punya key:
                                     width_mm = bb_w
                                 sumber_dim = "BBox"
 
+                        raw_code = obj_type if obj_type else name
+                        spec_pl = parse_plate_spec(raw_code) or parse_plate_spec(name)
+                        is_plate = el.is_a("IfcPlate") or (spec_pl is not None)
+
+                        if spec_pl:
+                            tebal_pl, lebar_pl = spec_pl
+                            code_ifc = f"PL{tebal_pl}"
+                            if width_mm <= 0:
+                                width_mm = lebar_pl
+                        else:
+                            code_ifc = raw_code
+
+                        if is_plate and length_mm <= 0 and width_mm > 0:
+                            length_mm = width_mm
+
                         rows_ifc.append({
                             "Reff Dwg": el.Tag or el.GlobalId[:8],
-                            "Code / Keyword": obj_type if obj_type else name,
+                            "Code / Keyword": code_ifc,
                             "Grade": grade,
-                            "Mode": "2D" if el.is_a("IfcPlate") else "1D",
+                            "Mode": "2D" if is_plate else "1D",
                             "Length (mm)": length_mm,
-                            "Width (mm)": width_mm if el.is_a("IfcPlate") else 0.0,
+                            "Width (mm)": width_mm if is_plate else 0.0,
                             "Qty": 1,
                             "Stok Length (mm)": 0.0,
                             "Stok Width (mm)": 0.0,
