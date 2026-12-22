@@ -501,14 +501,26 @@ def buat_excel_galv_2sheet(
     suffix_keluar, suffix_jadi, faktor_berat_keluar=0.92,
 ):
     """Hasilkan Excel 2 sheet untuk Plate Packer / Profil Galvanis tanpa kop surat."""
-    proj = meta["project_code"]
-    bldg = meta["bldg_code"]
-    rev = meta.get("rev", "0")
+    default_proj = meta["project_code"]
+    default_bldg = meta["bldg_code"]
+    default_rev = meta.get("rev", "0")
 
     rows_keluar = []
     rows_jadi = []
 
     for _, r in df_items.iterrows():
+        # Ambil Project & Building per baris jika kolomnya ada (untuk file multi-project seperti DGP + CM10)
+        proj = str(r["Project"]).strip() if "Project" in df_items.columns and pd.notna(r["Project"]) else default_proj
+        bldg_raw = str(r["Building"]).strip() if "Building" in df_items.columns and pd.notna(r["Building"]) else default_bldg
+        
+        rev_match = re.search(r"_R(\w+)$", bldg_raw, flags=re.IGNORECASE)
+        if rev_match:
+            rev = rev_match.group(1)
+            bldg = re.sub(r"_R\w+$", "", bldg_raw, flags=re.IGNORECASE).strip()
+        else:
+            rev = default_rev
+            bldg = bldg_raw
+
         part_mark = str(r["PartMark"]).strip() if pd.notna(r["PartMark"]) else ""
         desc = str(r["Description"]).strip() if pd.notna(r["Description"]) else ""
         grade = str(r["Grade"]).strip() if pd.notna(r["Grade"]) else ""
@@ -523,6 +535,32 @@ def buat_excel_galv_2sheet(
         code_jadi = f"{proj} {bldg}_R{rev}-{part_mark}  {suffix_jadi}".strip()
 
         rows_keluar.append([
+            code_keluar, item_name, grade, part_mark, round(area, 4), qty, "PCE",
+            None, round(wt_tot * faktor_berat_keluar, 4),
+            None, None, rem,
+        ])
+        rows_jadi.append([
+            code_jadi, item_name, grade, part_mark, round(area, 4), qty, "PCE",
+            round(wt_unit, 4), round(wt_tot, 4),
+            None, None, rem,
+        ])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        wb = writer.book
+        if "Sheet" in wb.sheetnames:
+            wb.remove(wb["Sheet"])
+        _tulis_sheet_exim(
+            wb, "Barang keluar ke Vendor", rows_keluar, building_eq,
+            is_partlist=False, use_div_formula=True, total_remark="Exclude Zinc HDG ",
+        )
+        _tulis_sheet_exim(
+            wb, "Barang Jadi dari Vendor", rows_jadi, building_eq,
+            is_partlist=False, use_div_formula=False, total_remark="Include Zinc HDG ",
+        )
+
+    buf.seek(0)
+    return buf, len(rows_keluar)
             code_keluar, item_name, grade, part_mark, round(area, 4), qty, "PCE",
             None, round(wt_tot * faktor_berat_keluar, 4),
             None, None, rem,
