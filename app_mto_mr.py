@@ -180,30 +180,111 @@ def baca_bom_partlist(file_upload):
 
 
 def baca_bom_subcon(file_upload):
-    """Baca sheet 'Assembly list' dan 'Part list' untuk dokumen Exim/Subcon."""
+    """Baca BOM Subcon: dukung format Tekla ('Part list') maupun tabel datar (seperti file DGP)."""
     file_upload.seek(0)
-    df_meta = pd.read_excel(file_upload, sheet_name="Part list", header=None, nrows=7)
+    xls = pd.ExcelFile(file_upload, engine="openpyxl")
+
+    # Format 1: Format standar Tekla/EMI (sheet 'Part list')
+    if "Part list" in xls.sheet_names:
+        file_upload.seek(0)
+        df_meta = pd.read_excel(file_upload, sheet_name="Part list", header=None, nrows=7)
+        meta = {
+            "project_code": str(df_meta.iloc[3, 2]).strip() if pd.notna(df_meta.iloc[3, 2]) else "PROJ",
+            "bldg_code": str(df_meta.iloc[4, 2]).strip() if pd.notna(df_meta.iloc[4, 2]) else "BLDG",
+            "bldg_name": str(df_meta.iloc[2, 2]).strip() if pd.notna(df_meta.iloc[2, 2]) else "Subcon Material",
+            "rev": str(df_meta.iloc[6, 2]).strip() if pd.notna(df_meta.iloc[6, 2]) else "0",
+        }
+
+        file_upload.seek(0)
+        df_part_raw = pd.read_excel(file_upload, sheet_name="Part list", skiprows=9)
+        df_part = df_part_raw.dropna(subset=["PartMark", "Description"]).copy()
+        df_part = df_part[pd.to_numeric(df_part["S/N"], errors="coerce").notna()].copy()
+
+        df_assy = pd.DataFrame()
+        if "Assembly list" in xls.sheet_names:
+            file_upload.seek(0)
+            df_assy_raw = pd.read_excel(xls, sheet_name="Assembly list", skiprows=9)
+            df_assy = df_assy_raw.dropna(subset=["Assembly Mark"]).copy()
+            df_assy = df_assy[pd.to_numeric(df_assy["S/N"], errors="coerce").notna()].copy()
+
+        return meta, df_assy, df_part
+
+    # Format 2: Tabel datar / rekap (contoh: Sheet1 berisi Project, Building, Mark, Description, T Weight)
+    df_raw = None
+    header_row = None
+    chosen_sheet = None
+
+    for sh in xls.sheet_names:
+        temp = pd.read_excel(xls, sheet_name=sh, header=None)
+        for idx in range(min(15, len(temp))):
+            row_str = [str(v).strip().lower() for v in temp.iloc[idx].values if pd.notna(v)]
+            if "description" in row_str and ("mark" in row_str or "partmark" in row_str):
+                df_raw = temp
+                header_row = idx
+                chosen_sheet = sh
+                break
+        if df_raw is not None:
+            break
+
+    if df_raw is None or header_row is None:
+        raise ValueError(
+            f"Sheet 'Part list' tidak ditemukan dan tidak ada tabel dengan kolom Description/Mark. Sheet tersedia: {xls.sheet_names}"
+        )
+
+    headers = [str(v).strip() if pd.notna(v) else f"Col_{i}" for i, v in enumerate(df_raw.iloc[header_row].values)]
+    df_part = df_raw.iloc[header_row + 1 :].copy()
+    df_part.columns = headers
+
+    desc_col = next((c for c in df_part.columns if c.lower() == "description"), None)
+    if desc_col:
+        df_part = df_part[df_part[desc_col].notna()].copy()
+        df_part = df_part[~df_part[desc_col].astype(str).str.strip().str.startswith("=")].copy()
+
+    rename_map = {}
+    for c in df_part.columns:
+        cl = c.lower()
+        if cl == "mark" and "PartMark" not in df_part.columns:
+            rename_map[c] = "PartMark"
+        elif cl == "assemblymark":
+            rename_map[c] = "AssemblyMark"
+        elif cl == "s/area":
+            rename_map[c] = "S/Area"
+        elif cl == "t weight":
+            rename_map[c] = "T Weight"
+    df_part = df_part.rename(columns=rename_map)
+
+    if "PartMark" not in df_part.columns:
+        df_part["PartMark"] = ""
+    if "AssemblyMark" not in df_part.columns:
+        df_part["AssemblyMark"] = df_part["PartMark"]
+    if "S/Area" not in df_part.columns:
+        df_part["S/Area"] = 0.0
+    if "Weight" not in df_part.columns:
+        df_part["Weight"] = 0.0
+    if "T Weight" not in df_part.columns:
+        df_part["T Weight"] = 0.0
+    if "Qty" not in df_part.columns:
+        df_part["Qty"] = 1
+    if "Grade" not in df_part.columns:
+        df_part["Grade"] = ""
+    if "Remarks" not in df_part.columns:
+        df_part["Remarks"] = ""
+
+    proj_val = str(df_part["Project"].dropna().iloc[0]).strip() if "Project" in df_part.columns and not df_part["Project"].dropna().empty else "PROJ"
+    bldg_raw = str(df_part["Building"].dropna().iloc[0]).strip() if "Building" in df_part.columns and not df_part["Building"].dropna().empty else chosen_sheet
+
+    rev_match = re.search(r"_R(\w+)$", bldg_raw, flags=re.IGNORECASE)
+    rev_val = rev_match.group(1) if rev_match else "0"
+    bldg_code = re.sub(r"_R\w+$", "", bldg_raw, flags=re.IGNORECASE).strip() or "BLDG"
+
     meta = {
-        "project_code": str(df_meta.iloc[3, 2]).strip() if pd.notna(df_meta.iloc[3, 2]) else "PROJ",
-        "bldg_code": str(df_meta.iloc[4, 2]).strip() if pd.notna(df_meta.iloc[4, 2]) else "BLDG",
-        "bldg_name": str(df_meta.iloc[2, 2]).strip() if pd.notna(df_meta.iloc[2, 2]) else "Subcon Material",
-        "rev": str(df_meta.iloc[6, 2]).strip() if pd.notna(df_meta.iloc[6, 2]) else "0",
+        "project_code": proj_val,
+        "bldg_code": bldg_code,
+        "bldg_name": bldg_raw,
+        "rev": rev_val,
     }
 
-    file_upload.seek(0)
-    df_part_raw = pd.read_excel(file_upload, sheet_name="Part list", skiprows=9)
-    df_part = df_part_raw.dropna(subset=["PartMark", "Description"]).copy()
-    df_part = df_part[pd.to_numeric(df_part["S/N"], errors="coerce").notna()].copy()
-
-    file_upload.seek(0)
-    df_assy = pd.DataFrame()
-    xls = pd.ExcelFile(file_upload)
-    if "Assembly list" in xls.sheet_names:
-        df_assy_raw = pd.read_excel(xls, sheet_name="Assembly list", skiprows=9)
-        df_assy = df_assy_raw.dropna(subset=["Assembly Mark"]).copy()
-        df_assy = df_assy[pd.to_numeric(df_assy["S/N"], errors="coerce").notna()].copy()
-
-    return meta, df_assy, df_part
+    return meta, pd.DataFrame(), df_part.reset_index(drop=True)
 
 
 def filter_fastener_assy_part(df_assy, df_part, aktifkan_filter=True):
@@ -347,12 +428,13 @@ def buat_excel_exim_subcon(
     bldg = meta["bldg_code"]
 
     grade_map = {}
-    for assy, grp in df_part.groupby("AssemblyMark"):
-        wb_rows = grp[grp["Grade"].astype(str).str.lower().str.contains("wb", na=False)]
-        if not wb_rows.empty:
-            grade_map[str(assy).strip()] = str(wb_rows.iloc[0]["Grade"]).strip()
-        else:
-            grade_map[str(assy).strip()] = str(grp.iloc[0]["Grade"]).strip() if pd.notna(grp.iloc[0]["Grade"]) else ""
+    if not df_part.empty and "AssemblyMark" in df_part.columns:
+        for assy, grp in df_part.groupby("AssemblyMark"):
+            wb_rows = grp[grp["Grade"].astype(str).str.lower().str.contains("wb", na=False)]
+            if not wb_rows.empty:
+                grade_map[str(assy).strip()] = str(wb_rows.iloc[0]["Grade"]).strip()
+            else:
+                grade_map[str(assy).strip()] = str(grp.iloc[0]["Grade"]).strip() if pd.notna(grp.iloc[0]["Grade"]) else ""
 
     rows_keluar = []
     rows_jadi = []
@@ -899,7 +981,7 @@ with tab3:
             col_a, col_b = st.columns(2)
             with col_a:
                 st.markdown("### A. Material Fabrikasi (Non-Grating)")
-                st.dataframe(df_bom_mto.head(15), use_container_width=True, hide_index=True)
+                st.dataframe(df_bom_mto, use_container_width=True, hide_index=True)
                 if st.button("➡️ Kirim Non-Grating ke Tab 1 (MTO)", type="primary"):
                     st.session_state["mto_df"] = df_bom_mto
                     st.success("Berhasil dikirim! Silakan buka Tab 1 untuk cek atau langsung Tab 2 untuk Proses Nesting.")
@@ -911,7 +993,7 @@ with tab3:
                     tot_area = df_grating["S/Area (m2)"].sum()
                     tot_wt = df_grating["T Weight (kg)"].sum()
                     st.info(f"Total Panel: **{tot_qty} pcs** | Total Luas: **{tot_area:.2f} m²** | Total Berat: **{tot_wt:.2f} kg**")
-                    st.dataframe(df_grating.head(15), use_container_width=True, hide_index=True)
+                    st.dataframe(df_grating, use_container_width=True, hide_index=True)
                     grating_bytes = buat_excel_grating(df_grating)
                     st.download_button(
                         label="📥 Download Excel Khusus Vendor Grating",
@@ -1121,7 +1203,7 @@ with tab4:
                         st.dataframe(sub_df[["PartMark", "Description", "Grade", "Qty", "S/Area", "Weight", "T Weight", "Remarks"]], use_container_width=True, hide_index=True)
 
         except Exception as e:
-            st.error(f"Gagal membaca BOM Subcon: {e}\nPastikan file memiliki sheet 'Part list'.")
+            st.error(f"Gagal membaca BOM Subcon: {e}\nPastikan file memiliki sheet 'Part list' atau tabel datar dengan kolom Description & Mark.")
 
 with tab5:
     st.subheader("AI Reader: Ekstrak MTO dari Gambar Kerja & Multi-File")
