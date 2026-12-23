@@ -1215,10 +1215,10 @@ elif active == "ai":
                 if resp is None:
                     raise RuntimeError(" | ".join(errors))
 
-           if resp is None:
-                    raise RuntimeError("Tidak ada respons dari model Gemini.")
+                if resp is None:
+                    raise RuntimeError(" | ".join(errors) if errors else "Tidak ada respons dari model Gemini.")
 
-              raw_txt = (
+                raw_txt = (
                     (resp.text or "")
                     .strip()
                     .removeprefix("```json")
