@@ -1165,7 +1165,7 @@ elif active == "ai":
     uploaded_ai = st.file_uploader("Upload File Gambar Kerja / Model / Export", type=["pdf", "png", "jpg", "jpeg", "ifc", "csv", "xlsx", "xls"], key="ai_multi_uploader")
     if uploaded_ai is not None:
         ext = uploaded_ai.name.split(".")[-1].lower()
-       if ext in ["pdf", "png", "jpg", "jpeg"] and api_key and st.button("🤖 Analisa Gambar dengan AI", type="primary"):
+        if ext in ["pdf", "png", "jpg", "jpeg"] and api_key and st.button("🤖 Analisa Gambar dengan AI", type="primary"):
             try:
                 from google import genai
                 from google.genai import types
@@ -1219,7 +1219,7 @@ elif active == "ai":
         elif ext == "ifc" and st.button("📐 Ekstrak Data dari File IFC", type="primary"):
             import ifcopenshell
             with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
-                tmp.write(uploaded_ai.read())
+                tmp.write(uploaded_ai.getvalue())
                 tmp_path = tmp.name
             model = ifcopenshell.open(tmp_path)
             rows_ifc = []
