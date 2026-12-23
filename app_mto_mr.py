@@ -1183,9 +1183,23 @@ elif active == "ai":
                     "Reff Dwg, Code / Keyword, Grade, Mode, Length (mm), Width (mm), Qty, Remarks."
                 )
 
+                available_models = []
+                try:
+                    for m in client.models.list():
+                        name = getattr(m, "name", "").removeprefix("models/")
+                        if "flash" in name and "image" not in name and "tts" not in name:
+                            available_models.append(name)
+                except Exception:
+                    pass
+
+                models_to_try = list(dict.fromkeys(
+                    available_models
+                    + ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+                ))
+
                 resp = None
-                last_err = None
-                for model_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+                errors = []
+                for model_name in models_to_try:
                     try:
                         resp = client.models.generate_content(
                             model=model_name,
@@ -1196,7 +1210,10 @@ elif active == "ai":
                         )
                         break
                     except Exception as err:
-                        last_err = err
+                        errors.append(f"{model_name} -> {err}")
+
+                if resp is None:
+                    raise RuntimeError(" | ".join(errors))
 
                 if resp is None:
                     raise last_err
