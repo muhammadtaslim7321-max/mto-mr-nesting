@@ -293,46 +293,6 @@ st.markdown("""
     [data-testid="stDataEditor"]::after {
         display: none !important;
     }
-
-    /* Tabel HTML bergaris penuh untuk audit / preview MTO */
-    .mto-grid-wrap {
-        width: 100%;
-        max-height: 420px;
-        overflow: auto;
-        border: 1.5px solid #5bc0de;
-        background: #09212e;
-        margin-bottom: 14px;
-    }
-    .mto-grid-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.82rem;
-        color: #eaf6fb;
-    }
-    .mto-grid-table th {
-        position: sticky;
-        top: 0;
-        z-index: 2;
-        background: #0f384c;
-        color: #ffffff;
-        border: 1px solid rgba(143, 211, 232, 0.55);
-        padding: 8px 10px;
-        text-align: left;
-        white-space: nowrap;
-        font-weight: 700;
-        letter-spacing: 0.4px;
-    }
-    .mto-grid-table td {
-        border: 1px solid rgba(143, 211, 232, 0.30);
-        padding: 7px 10px;
-        white-space: nowrap;
-    }
-    .mto-grid-table tbody tr:nth-child(even) {
-        background: rgba(15, 47, 63, 0.45);
-    }
-    .mto-grid-table tbody tr:hover {
-        background: rgba(36, 118, 148, 0.35);
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -346,38 +306,6 @@ def render_module_header(kicker, title, subtitle=""):
         {sub_html}
     </div>
     """, unsafe_allow_html=True)
-
-
-def render_tabel_bergaris_html(df):
-    """Render DataFrame menjadi tabel HTML dengan garis sel penuh (horizontal & vertikal)."""
-    if df is None or df.empty:
-        st.info("Belum ada baris data untuk ditampilkan.")
-        return
-
-    cols = list(df.columns)
-    th_html = "".join(f"<th>{col}</th>" for col in cols)
-    body_rows = []
-    for _, row in df.iterrows():
-        tds = []
-        for col in cols:
-            val = row[col]
-            txt = "" if pd.isna(val) else str(val)
-            txt = (
-                txt.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-            )
-            tds.append(f"<td>{txt}</td>")
-        body_rows.append(f"<tr>{''.join(tds)}</tr>")
-
-    html = (
-        '<div class="mto-grid-wrap">'
-        '<table class="mto-grid-table">'
-        f"<thead><tr>{th_html}</tr></thead>"
-        f"<tbody>{''.join(body_rows)}</tbody>"
-        "</table></div>"
-    )
-    st.markdown(html, unsafe_allow_html=True)
 
 
 # =========================================================
@@ -1264,17 +1192,13 @@ elif active == "mto":
             )
             st.rerun()
 
-    tampilkan_grid_mto = st.checkbox(
-        "Tampilkan Preview Tabel Bergaris Penuh (Read-Only)",
-        value=True,
-        key="chk_preview_grid_mto",
-    )
-    if tampilkan_grid_mto:
-        render_tabel_bergaris_html(st.session_state["mto_df"])
-
     with st.form("form_input_mto"):
         edited_mto = st.data_editor(
-            st.session_state["mto_df"], num_rows="dynamic", use_container_width=True, hide_index=True, key="editor_mto",
+            st.session_state["mto_df"],
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="editor_mto",
         )
         simpan_mto = st.form_submit_button("💾 Simpan Perubahan Tabel MTO", type="primary")
         if simpan_mto:
