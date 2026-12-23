@@ -227,6 +227,17 @@ st.markdown("""
         color: #9bbbc9;
         letter-spacing: 0.6px;
     }
+/* Fix inline code (seperti `0` di caption/teks) agar kontras */
+    code,
+    .stMarkdown code,
+    .stCaption code,
+    [data-testid="stMarkdownContainer"] code {
+        background-color: rgba(15, 58, 78, 0.92) !important;
+        color: #7ee0ff !important;
+        border: 1px solid rgba(126, 224, 255, 0.35) !important;
+        border-radius: 2px !important;
+        padding: 1px 5px !important;
+    }
 /* Paksa semua label, radio, caption, & file uploader agar terang dan kontras */
     label,
     .stMarkdown,
