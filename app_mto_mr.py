@@ -227,17 +227,6 @@ st.markdown("""
         color: #9bbbc9;
         letter-spacing: 0.6px;
     }
-/* Fix inline code (seperti `0` di caption/teks) agar kontras */
-    code,
-    .stMarkdown code,
-    .stCaption code,
-    [data-testid="stMarkdownContainer"] code {
-        background-color: rgba(15, 58, 78, 0.92) !important;
-        color: #7ee0ff !important;
-        border: 1px solid rgba(126, 224, 255, 0.35) !important;
-        border-radius: 2px !important;
-        padding: 1px 5px !important;
-    }
 /* Paksa semua label, radio, caption, & file uploader agar terang dan kontras */
     label,
     .stMarkdown,
@@ -270,6 +259,28 @@ st.markdown("""
     textarea {
         color: #0f2430 !important;
         background-color: #f4f9fc !important;
+    }
+/* 1. Header Expander (paksa gelap + teks terang) */
+    [data-testid="stExpander"] > details > summary,
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary span,
+    [data-testid="stExpander"] summary p,
+    [data-testid="stExpander"] summary svg {
+        background-color: #0b2634 !important;
+        color: #f2f9fc !important;
+        fill: #f2f9fc !important;
+    }
+
+    /* 2. Wrapper Data Editor: beri header bar gelap di atas grid */
+    [data-testid="stDataEditor"] {
+        background-color: #0b2634 !important;
+        border: 1px solid rgba(143, 211, 232, 0.55) !important;
+    }
+    [data-testid="stDataEditor"] > div:first-child {
+        background-color: #0b2634 !important;
+    }
+    [data-testid="stDataEditor"] canvas {
+        filter: invert(0.93) hue-rotate(180deg) contrast(1.05);
     }
 </style>
 """, unsafe_allow_html=True)
