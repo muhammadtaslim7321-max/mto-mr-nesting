@@ -1215,8 +1215,8 @@ elif active == "ai":
                 if resp is None:
                     raise RuntimeError(" | ".join(errors))
 
-                if resp is None:
-                    raise last_err
+           if resp is None:
+                    raise RuntimeError("Tidak ada respons dari model Gemini.")
 
               raw_txt = (
                     (resp.text or "")
