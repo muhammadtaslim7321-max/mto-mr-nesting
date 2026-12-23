@@ -227,6 +227,39 @@ st.markdown("""
         color: #9bbbc9;
         letter-spacing: 0.6px;
     }
+/* Paksa semua label, radio, caption, & file uploader agar terang dan kontras */
+    label,
+    .stMarkdown,
+    .stCaption,
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stRadio"] label span,
+    [data-testid="stCheckbox"] label span,
+    [data-testid="stFileUploaderDropzone"] small,
+    [data-testid="stFileUploaderDropzone"] span,
+    [data-testid="stFileUploaderDropzone"] div {
+        color: #eaf6fb !important;
+    }
+
+    /* Tombol Upload di dalam dropzone agar teks & ikonnya juga kontras */
+    [data-testid="stFileUploaderDropzone"] button {
+        background: #e6f2f8 !important;
+        color: #071923 !important;
+        border: 1px solid #ffffff !important;
+        font-weight: 700 !important;
+    }
+    [data-testid="stFileUploaderDropzone"] button svg {
+        fill: #071923 !important;
+        color: #071923 !important;
+    }
+
+    /* Input teks & number input tetap jelas */
+    input[type="text"],
+    input[type="number"],
+    input[type="password"],
+    textarea {
+        color: #0f2430 !important;
+        background-color: #f4f9fc !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
