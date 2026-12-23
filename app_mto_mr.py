@@ -55,6 +55,7 @@ st.markdown("""
         font-size: 0.78rem;
         letter-spacing: 1px;
         color: #e6f2f8;
+        text-transform: uppercase;
     }
 
     /* Hero section dengan parallax layer */
@@ -179,9 +180,8 @@ st.markdown("""
     div[data-testid="stMetric"] {
         padding: 12px 16px;
     }
-    div[data-testid="stDataFrame"],
-    div[data-testid="stDataEditor"] {
-        border: 1px solid rgba(255, 255, 255, 0.22);
+    div[data-testid="stDataFrame"] {
+        border: 1px solid rgba(143, 211, 232, 0.55);
         border-radius: 0px;
         background: rgba(7, 23, 32, 0.65);
     }
@@ -227,7 +227,8 @@ st.markdown("""
         color: #9bbbc9;
         letter-spacing: 0.6px;
     }
-/* Paksa semua label, radio, caption, & file uploader agar terang dan kontras */
+
+    /* Kontras label, radio, checkbox & file uploader */
     label,
     .stMarkdown,
     .stCaption,
@@ -239,8 +240,6 @@ st.markdown("""
     [data-testid="stFileUploaderDropzone"] div {
         color: #eaf6fb !important;
     }
-
-    /* Tombol Upload di dalam dropzone agar teks & ikonnya juga kontras */
     [data-testid="stFileUploaderDropzone"] button {
         background: #e6f2f8 !important;
         color: #071923 !important;
@@ -252,15 +251,16 @@ st.markdown("""
         color: #071923 !important;
     }
 
-    /* Input teks & number input tetap jelas */
+    /* Input teks & number input */
     input[type="text"],
     input[type="number"],
     input[type="password"],
     textarea {
-        color: #0f2430 !important;
+        color: #0b1f29 !important;
         background-color: #f4f9fc !important;
     }
-/* 1. Header Expander (paksa gelap + teks terang) */
+
+    /* Header expander gelap & kontras */
     [data-testid="stExpander"] > details > summary,
     [data-testid="stExpander"] summary,
     [data-testid="stExpander"] summary span,
@@ -271,16 +271,50 @@ st.markdown("""
         fill: #f2f9fc !important;
     }
 
-    /* 2. Wrapper Data Editor: beri header bar gelap di atas grid */
+    /* Inline code kontras */
+    code,
+    .stMarkdown code,
+    .stCaption code,
+    [data-testid="stMarkdownContainer"] code {
+        background-color: rgba(15, 58, 78, 0.92) !important;
+        color: #7ee0ff !important;
+        border: 1px solid rgba(126, 224, 255, 0.35) !important;
+        border-radius: 2px !important;
+        padding: 1px 5px !important;
+    }
+
+    /* Bingkai & gridline visual pada tabel MTO (st.data_editor) */
     [data-testid="stDataEditor"] {
-        background-color: #0b2634 !important;
-        border: 1px solid rgba(143, 211, 232, 0.55) !important;
+        position: relative !important;
+        background-color: #f4f9fc !important;
+        border: 1.5px solid #5bc0de !important;
+        border-radius: 0px !important;
+        overflow: hidden !important;
     }
-    [data-testid="stDataEditor"] > div:first-child {
-        background-color: #0b2634 !important;
+    [data-testid="stDataEditor"] > div {
+        border-bottom: 1.5px solid #8faec0 !important;
     }
-    [data-testid="stDataEditor"] canvas {
-        filter: invert(0.93) hue-rotate(180deg) contrast(1.05);
+    [data-testid="stDataEditor"]::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background-image:
+            repeating-linear-gradient(
+                to right,
+                transparent 0px,
+                transparent 119px,
+                rgba(15, 47, 63, 0.14) 119px,
+                rgba(15, 47, 63, 0.14) 120px
+            ),
+            repeating-linear-gradient(
+                to bottom,
+                transparent 0px,
+                transparent 35px,
+                rgba(15, 47, 63, 0.12) 35px,
+                rgba(15, 47, 63, 0.12) 36px
+            );
+        mix-blend-mode: multiply;
     }
 </style>
 """, unsafe_allow_html=True)
