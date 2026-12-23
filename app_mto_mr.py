@@ -8,7 +8,155 @@ import pandas as pd
 import streamlit as st
 from openpyxl.styles import Alignment, Border, Font, Side
 
-st.set_page_config(page_title="MTO & Nesting Calculator", layout="wide")
+st.set_page_config(page_title="Material Backbone — MTO & Nesting Tool", layout="wide")
+
+
+# =========================================================
+# TEMA UI: DARK TEAL HEXAGON (INDUSTRIAL TECH)
+# =========================================================
+if "active_page" not in st.session_state:
+    st.session_state["active_page"] = "home"
+
+st.markdown("""
+<style>
+    /* Background utama dark teal-navy */
+    .stApp {
+        background: linear-gradient(180deg, #071923 0%, #0f2f3f 45%, #0a222e 100%);
+        color: #f0f6fa;
+    }
+    header[data-testid="stHeader"] {
+        background: rgba(7, 25, 35, 0.85);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Top navbar */
+    .top-nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 24px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+        margin-bottom: 24px;
+    }
+    .brand-logo {
+        font-size: 1.5rem;
+        font-weight: 800;
+        letter-spacing: 2px;
+        color: #ffffff;
+    }
+    .brand-badge {
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        padding: 4px 12px;
+        font-size: 0.78rem;
+        letter-spacing: 1px;
+        color: #e6f2f8;
+    }
+
+    /* Hero section */
+    .hero-box {
+        text-align: center;
+        padding: 48px 20px 36px 20px;
+        background: radial-gradient(circle at center, rgba(28, 92, 118, 0.35) 0%, rgba(7, 25, 35, 0.0) 72%);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+        margin-bottom: 34px;
+    }
+    .hero-sub {
+        font-size: 0.85rem;
+        letter-spacing: 2.5px;
+        text-transform: uppercase;
+        color: #c5dde8;
+        margin-bottom: 8px;
+    }
+    .hero-title {
+        font-size: 3.1rem;
+        font-weight: 300;
+        letter-spacing: 4px;
+        color: #ffffff;
+        margin: 0;
+        line-height: 1.1;
+    }
+    .hero-title b {
+        font-weight: 800;
+    }
+    .hero-tag {
+        font-size: 0.9rem;
+        letter-spacing: 3px;
+        text-transform: uppercase;
+        color: #a9ccd9;
+        margin-top: 8px;
+    }
+
+    /* Kartu Hexagon */
+    .hex-wrap {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 10px;
+    }
+    .hex-card {
+        width: 240px;
+        height: 215px;
+        background: linear-gradient(155deg, rgba(21, 58, 76, 0.95) 0%, rgba(9, 28, 38, 0.96) 100%);
+        clip-path: polygon(50% 0%, 96% 24%, 96% 76%, 50% 100%, 4% 76%, 4% 24%);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        padding: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+        transition: transform 0.2s ease, background 0.2s ease;
+    }
+    .hex-card:hover {
+        transform: translateY(-4px);
+        background: linear-gradient(155deg, rgba(31, 86, 112, 0.98) 0%, rgba(12, 38, 52, 0.98) 100%);
+    }
+    .hex-title {
+        font-size: 0.98rem;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: #ffffff;
+        margin-bottom: 6px;
+    }
+    .hex-desc {
+        font-size: 0.74rem;
+        color: #b7d3df;
+        line-height: 1.35;
+        max-width: 170px;
+    }
+
+    /* Tombol outline kotak tajam ala referensi */
+    div.stButton > button, div.stDownloadButton > button {
+        background: transparent;
+        color: #ffffff;
+        border: 1.5px solid rgba(255, 255, 255, 0.85);
+        border-radius: 0px;
+        padding: 0.42rem 1.2rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 1.4px;
+        text-transform: uppercase;
+        transition: all 0.2s ease;
+    }
+    div.stButton > button:hover, div.stDownloadButton > button:hover {
+        background: #ffffff;
+        color: #071923;
+        border-color: #ffffff;
+    }
+
+    /* Footer */
+    .footer-box {
+        margin-top: 48px;
+        padding: 20px 10px 8px 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.16);
+        text-align: center;
+        font-size: 0.76rem;
+        color: #9bbbc9;
+        letter-spacing: 0.6px;
+    }
+</style>
+""", unsafe_allow_html=True)
 
 
 # =========================================================
@@ -180,7 +328,7 @@ def baca_bom_partlist(file_upload):
 
 
 def baca_bom_subcon(file_upload):
-    """Baca BOM Subcon: dukung format Tekla ('Part list') maupun tabel datar (seperti file DGP)."""
+    """Baca BOM Subcon: dukung format Tekla ('Part list') maupun tabel datar (seperti file DGP/CM10)."""
     file_upload.seek(0)
     xls = pd.ExcelFile(file_upload, engine="openpyxl")
 
@@ -500,7 +648,7 @@ def buat_excel_galv_2sheet(
     meta, df_items, building_eq,
     suffix_keluar, suffix_jadi, faktor_berat_keluar=0.92,
 ):
-    """Hasilkan Excel 2 sheet untuk Plate Packer / Profil Galvanis tanpa kop surat."""
+    """Hasilkan Excel 2 sheet untuk Plate Packer / Profil Galvanis (baca Project/Building per baris)."""
     default_proj = meta["project_code"]
     default_bldg = meta["bldg_code"]
     default_rev = meta.get("rev", "0")
@@ -568,6 +716,7 @@ def buat_excel_galv_2sheet(
 
     buf.seek(0)
     return buf, len(rows_keluar)
+
 
 def grup_label_galv(desc):
     """Kelompokkan Description BOM menjadi nama grup: 'Plate Packer 1mm', 'Plate Packer 2mm', atau nama profil."""
@@ -828,11 +977,18 @@ def buat_excel_grating(df_grating):
 
 
 # =========================================================
-# BAGIAN 2: ANTARMUKA WEB (5 TAB + PANEL ATAS TANPA SIDEBAR)
+# BAGIAN 2: NAVBAR, BERANDA HEXAGON & PENGATURAN
 # =========================================================
 
-st.title("Material Control & Nesting Tool")
-st.caption("Perhitungan MTO, Nesting, Rekonsiliasi BOM vs MR, Dokumen Subcon Kawasan Berikat, & AI Reader.")
+st.markdown("""
+<div class="top-nav">
+    <div class="brand-logo">[MTO]</div>
+    <div style="font-size:0.8rem; letter-spacing:1.5px; color:#c8dfe9;">
+        MATERIAL CONTROL &nbsp;|&nbsp; NESTING &nbsp;|&nbsp; SUBCON EXIM
+    </div>
+    <div class="brand-badge">PT EPITERMA MAS INDONESIA</div>
+</div>
+""", unsafe_allow_html=True)
 
 DEFAULT_RULES_1D_TEXT = """WF = 12000
 H-BEAM = 12000
@@ -846,7 +1002,8 @@ PIPE = 6000
 CHS = 6000
 SHS = 6000"""
 
-with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik untuk buka / tutup)", expanded=("db" not in st.session_state)):
+# Pengaturan Global (Database & Ukuran Standar)
+with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik untuk buka / tutup)", expanded=False):
     col_db, col_std = st.columns([1.2, 1.8], gap="large")
 
     with col_db:
@@ -898,16 +1055,79 @@ with st.expander("⚙️ Pengaturan: Database Material & Ukuran Standart (Klik u
             )
         rules_1d_list = parse_rules_1d(rules_1d_text)
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "📝 1. Input MTO",
-    "⚙️ 2. Hasil Nesting & Rekap MR",
-    "🔄 3. Sinkronisasi BOM & Rekonsiliasi",
-    "📄 4. Dokumen Subcon (Exim)",
-    "🤖 5. AI Reader (PDF / IFC / CSV)",
-])
+# Tombol kembali ke Menu Utama saat di dalam modul
+active = st.session_state["active_page"]
+if active != "home":
+    if st.button("← KEMBALI KE MENU UTAMA"):
+        st.session_state["active_page"] = "home"
+        st.rerun()
 
-with tab1:
-    st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Tab 3 (Sinkronisasi BOM)** / **Tab 5 (AI Reader)**.")
+
+# =========================================================
+# BAGIAN 3: HALAMAN BERANDA & 5 MODUL
+# =========================================================
+
+if active == "home":
+    st.markdown("""
+    <div class="hero-box">
+        <div class="hero-sub">WHEN ACCURACY &amp; SPEED IN FABRICATION MATTER</div>
+        <h1 class="hero-title">MATERIAL <b>BACKBONE</b></h1>
+        <div class="hero-tag">MTO &bull; NESTING &bull; REKONSILIASI &bull; EXIM</div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    # Baris 1: 3 Hexagon
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.markdown('<div class="hex-wrap"><div class="hex-card"><div class="hex-title">1. Input MTO</div><div class="hex-desc">Input data material, copy-paste Excel &amp; bulk replace</div></div></div>', unsafe_allow_html=True)
+        _, mid, _ = st.columns([1, 2, 1])
+        with mid:
+            if st.button("BUKA MTO", key="go_mto", use_container_width=True):
+                st.session_state["active_page"] = "mto"
+                st.rerun()
+    with c2:
+        st.markdown('<div class="hex-wrap"><div class="hex-card"><div class="hex-title">2. Nesting &amp; MR</div><div class="hex-desc">Optimasi 1D/2D cutting list &amp; rekap siap copy MR</div></div></div>', unsafe_allow_html=True)
+        _, mid, _ = st.columns([1, 2, 1])
+        with mid:
+            if st.button("BUKA NESTING", key="go_nesting", use_container_width=True):
+                st.session_state["active_page"] = "nesting"
+                st.rerun()
+    with c3:
+        st.markdown('<div class="hex-wrap"><div class="hex-card"><div class="hex-title">3. Sync BOM</div><div class="hex-desc">Pisahkan Grating vs Non-Grating &amp; rekonsiliasi MR</div></div></div>', unsafe_allow_html=True)
+        _, mid, _ = st.columns([1, 2, 1])
+        with mid:
+            if st.button("BUKA BOM", key="go_bom", use_container_width=True):
+                st.session_state["active_page"] = "bom"
+                st.rerun()
+
+    st.markdown("<div style='height:18px;'></div>", unsafe_allow_html=True)
+
+    # Baris 2: 2 Hexagon (tengah)
+    _, d1, d2, _ = st.columns([0.5, 1, 1, 0.5])
+    with d1:
+        st.markdown('<div class="hex-wrap"><div class="hex-card"><div class="hex-title">4. Subcon Exim</div><div class="hex-desc">Dokumen pendukung 2/3 sheet Kawasan Berikat</div></div></div>', unsafe_allow_html=True)
+        _, mid, _ = st.columns([1, 2, 1])
+        with mid:
+            if st.button("BUKA EXIM", key="go_subcon", use_container_width=True):
+                st.session_state["active_page"] = "subcon"
+                st.rerun()
+    with d2:
+        st.markdown('<div class="hex-wrap"><div class="hex-card"><div class="hex-title">5. AI Reader</div><div class="hex-desc">Ekstrak MTO otomatis dari PDF, IFC, &amp; gambar</div></div></div>', unsafe_allow_html=True)
+        _, mid, _ = st.columns([1, 2, 1])
+        with mid:
+            if st.button("BUKA AI READER", key="go_ai", use_container_width=True):
+                st.session_state["active_page"] = "ai"
+                st.rerun()
+
+    st.markdown("""
+    <div class="footer-box">
+        Material Control &amp; Nesting Tool &bull; Otomasi MTO, Cutting List, Rekonsiliasi BOM, &amp; Dokumen Subcon Exim
+    </div>
+    """, unsafe_allow_html=True)
+
+elif active == "mto":
+    st.subheader("📝 1. Input MTO")
+    st.markdown("**Copy-paste langsung dari Excel**, atau tarik otomatis dari **Modul 3 (Sync BOM)** / **Modul 5 (AI Reader)**.")
     st.caption("Biarkan **Stok Length (mm)** & **Stok Width (mm)** bernilai `0` agar otomatis mengikuti aturan pengaturan. Isi angka jika ada ukuran khusus di luar daftar.")
     if "mto_df" not in st.session_state:
         st.session_state["mto_df"] = pd.DataFrame([
@@ -951,13 +1171,14 @@ with tab1:
         simpan_mto = st.form_submit_button("💾 Simpan Perubahan Tabel MTO", type="primary")
         if simpan_mto:
             st.session_state["mto_df"] = edited_mto
-            st.success("Perubahan tabel MTO berhasil disimpan! Silakan lanjut ke Tab 2.")
+            st.success("Perubahan tabel MTO berhasil disimpan! Silakan kembali ke menu utama dan buka Modul 2 (Nesting & MR).")
 
-with tab2:
+elif active == "nesting":
+    st.subheader("⚙️ 2. Hasil Nesting & Rekap MR")
     if st.button("🚀 Proses Nesting & Hitung Kebutuhan", type="primary"):
-        df_mto = st.session_state["mto_df"].dropna(subset=["Code / Keyword", "Length (mm)", "Qty"]).copy()
+        df_mto = st.session_state.get("mto_df", pd.DataFrame()).dropna(subset=["Code / Keyword", "Length (mm)", "Qty"]).copy()
         if df_mto.empty:
-            st.warning("Tabel MTO masih kosong.")
+            st.warning("Tabel MTO masih kosong. Silakan isi di Modul 1 terlebih dahulu.")
         else:
             db = st.session_state.get("db", pd.DataFrame())
             df_mr, df_cut = proses_mto_ke_mr(
@@ -974,7 +1195,7 @@ with tab2:
                 st.success(f"Selesai! Semua {len(df_mr)} item cocok dengan database (✅ OK).")
 
     if "df_mr" in st.session_state:
-        st.subheader("Rekap Siap Copy ke Template MR Kantor")
+        st.markdown("### Rekap Siap Copy ke Template MR Kantor")
         st.dataframe(st.session_state["df_mr"], use_container_width=True, hide_index=True)
 
         excel_bytes = buat_excel_rekap(st.session_state["df_mr"], st.session_state["df_cut"])
@@ -988,8 +1209,9 @@ with tab2:
         with st.expander("Lihat Detail Cutting List"):
             st.dataframe(st.session_state["df_cut"], use_container_width=True, hide_index=True)
 
-with tab3:
-    st.subheader("1. Upload & Pisahkan BOM Otomatis (Non-Grating vs Grating Vendor)")
+elif active == "bom":
+    st.subheader("🔄 3. Sinkronisasi BOM & Rekonsiliasi")
+    st.markdown("#### 1. Upload & Pisahkan BOM Otomatis (Non-Grating vs Grating Vendor)")
     bom_file = st.file_uploader("Upload file BOM Excel (.xls / .xlsx)", type=["xls", "xlsx", "xlsm"], key="bom_uploader")
     if bom_file is not None:
         try:
@@ -1000,9 +1222,9 @@ with tab3:
             with col_a:
                 st.markdown("### A. Material Fabrikasi (Non-Grating)")
                 st.dataframe(df_bom_mto, use_container_width=True, hide_index=True)
-                if st.button("➡️ Kirim Non-Grating ke Tab 1 (MTO)", type="primary"):
+                if st.button("➡️ Kirim Non-Grating ke Modul 1 (MTO)", type="primary"):
                     st.session_state["mto_df"] = df_bom_mto
-                    st.success("Berhasil dikirim! Silakan buka Tab 1 untuk cek atau langsung Tab 2 untuk Proses Nesting.")
+                    st.success("Berhasil dikirim! Buka Modul 1 (Input MTO) untuk cek atau langsung Modul 2 (Nesting & MR).")
 
             with col_b:
                 st.markdown("### B. Grating (Khusus Vendor)")
@@ -1023,8 +1245,8 @@ with tab3:
                     st.write("Tidak ada item grating yang terdeteksi di BOM ini.")
 
             st.divider()
-            st.subheader("2. Rekonsiliasi: BOM Baru vs MR Lama")
-            st.caption("Bisa langsung upload file MR kantor EMI (`FM-PRJ-01`) atau file rekap hasil download Tab 2.")
+            st.markdown("#### 2. Rekonsiliasi: BOM Baru vs MR Lama")
+            st.caption("Bisa langsung upload file MR kantor EMI (`FM-PRJ-01`) atau file rekap hasil download Modul 2.")
             mr_lama_file = st.file_uploader("Upload Rekap MR Lama (.xlsx)", type=["xlsx", "xlsm"], key="mr_lama_uploader")
             if mr_lama_file is not None and not df_bom_mto.empty:
                 db = st.session_state.get("db", pd.DataFrame())
@@ -1071,8 +1293,8 @@ with tab3:
         except Exception as e:
             st.error(f"Gagal membaca BOM: {e}\nPastikan sheet bernama 'Part list' dan library xlrd sudah terpasang.")
 
-with tab4:
-    st.subheader("Generator Dokumen Pendukung Subcon (Exim / Kawasan Berikat)")
+elif active == "subcon":
+    st.subheader("📄 4. Generator Dokumen Pendukung Subcon (Exim / Kawasan Berikat)")
     mode_subcon = st.radio(
         "Pilih Mode Dokumen Subcon",
         [
@@ -1223,8 +1445,8 @@ with tab4:
         except Exception as e:
             st.error(f"Gagal membaca BOM Subcon: {e}\nPastikan file memiliki sheet 'Part list' atau tabel datar dengan kolom Description & Mark.")
 
-with tab5:
-    st.subheader("AI Reader: Ekstrak MTO dari Gambar Kerja & Multi-File")
+elif active == "ai":
+    st.subheader("🤖 5. AI Reader: Ekstrak MTO dari Gambar Kerja & Multi-File")
     st.caption("Mendukung **PDF, PNG, JPG** (dibaca AI Gemini), **IFC** (Trimble Connect), serta **CSV/Excel** (export Navisworks/AutoCAD). Untuk file `.dwg`/`.nwd`/`.nws`, export dulu ke PDF atau CSV.")
 
     api_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
@@ -1309,136 +1531,137 @@ Setiap objek wajib punya key:
         elif ext == "ifc":
             st.info("File `.ifc` terdeteksi! Data akan dibaca dari atribut, Qto/Pset, material, dan fallback geometri.")
             if st.button("📐 Ekstrak Data dari File IFC", type="primary"):
-                try:
-                    import ifcopenshell
-                    import ifcopenshell.geom
-                    import ifcopenshell.util.element
-                    import ifcopenshell.util.unit
+                with st.spinner("Sedang membaca file IFC (untuk file >20 MB proses geometri bisa memakan waktu)..."):
+                    try:
+                        import ifcopenshell
+                        import ifcopenshell.geom
+                        import ifcopenshell.util.element
+                        import ifcopenshell.util.unit
 
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
-                        tmp.write(uploaded_ai.read())
-                        tmp_path = tmp.name
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
+                            tmp.write(uploaded_ai.read())
+                            tmp_path = tmp.name
 
-                    model = ifcopenshell.open(tmp_path)
-                    scale_to_mm = ifcopenshell.util.unit.calculate_unit_scale(model) * 1000.0
+                        model = ifcopenshell.open(tmp_path)
+                        scale_to_mm = ifcopenshell.util.unit.calculate_unit_scale(model) * 1000.0
 
-                    settings = ifcopenshell.geom.settings()
-                    settings.set(settings.USE_WORLD_COORDS, True)
+                        settings = ifcopenshell.geom.settings()
+                        settings.set(settings.USE_WORLD_COORDS, True)
 
-                    def _to_float(val):
-                        try:
-                            return float(val)
-                        except (TypeError, ValueError):
-                            return None
+                        def _to_float(val):
+                            try:
+                                return float(val)
+                            except (TypeError, ValueError):
+                                return None
 
-                    def _ambil_grade(elem):
-                        mat = ifcopenshell.util.element.get_material(elem)
-                        if mat is None:
+                        def _ambil_grade(elem):
+                            mat = ifcopenshell.util.element.get_material(elem)
+                            if mat is None:
+                                return ""
+                            if hasattr(mat, "Name") and mat.Name:
+                                return str(mat.Name).strip()
+                            if hasattr(mat, "Materials") and mat.Materials:
+                                names = [getattr(m, "Name", "") for m in mat.Materials if getattr(m, "Name", "")]
+                                return ", ".join(dict.fromkeys(names))
                             return ""
-                        if hasattr(mat, "Name") and mat.Name:
-                            return str(mat.Name).strip()
-                        if hasattr(mat, "Materials") and mat.Materials:
-                            names = [getattr(m, "Name", "") for m in mat.Materials if getattr(m, "Name", "")]
-                            return ", ".join(dict.fromkeys(names))
-                        return ""
 
-                    def _ambil_dimensi_qto(elem):
-                        try:
-                            qsets = ifcopenshell.util.element.get_psets(elem, qtos_only=True)
-                        except TypeError:
-                            qsets = ifcopenshell.util.element.get_psets(elem)
-                        length_mm, width_mm = 0.0, 0.0
-                        keys_l = ("Length", "NetLength", "NominalLength", "GrossLength")
-                        keys_w = ("Width", "NetWidth", "NominalWidth", "GrossWidth")
-                        for _, props in qsets.items():
-                            if not isinstance(props, dict):
-                                continue
-                            for k in keys_l:
-                                if k in props and length_mm <= 0:
-                                    v = _to_float(props[k])
-                                    if v and v > 0:
-                                        length_mm = v * scale_to_mm
-                            for k in keys_w:
-                                if k in props and width_mm <= 0:
-                                    v = _to_float(props[k])
-                                    if v and v > 0:
-                                        width_mm = v * scale_to_mm
-                        return round(length_mm, 1), round(width_mm, 1)
+                        def _ambil_dimensi_qto(elem):
+                            try:
+                                qsets = ifcopenshell.util.element.get_psets(elem, qtos_only=True)
+                            except TypeError:
+                                qsets = ifcopenshell.util.element.get_psets(elem)
+                            length_mm, width_mm = 0.0, 0.0
+                            keys_l = ("Length", "NetLength", "NominalLength", "GrossLength")
+                            keys_w = ("Width", "NetWidth", "NominalWidth", "GrossWidth")
+                            for _, props in qsets.items():
+                                if not isinstance(props, dict):
+                                    continue
+                                for k in keys_l:
+                                    if k in props and length_mm <= 0:
+                                        v = _to_float(props[k])
+                                        if v and v > 0:
+                                            length_mm = v * scale_to_mm
+                                for k in keys_w:
+                                    if k in props and width_mm <= 0:
+                                        v = _to_float(props[k])
+                                        if v and v > 0:
+                                            width_mm = v * scale_to_mm
+                            return round(length_mm, 1), round(width_mm, 1)
 
-                    def _ambil_bbox_dim(elem):
-                        try:
-                            shape = ifcopenshell.geom.create_shape(settings, elem)
-                            verts = shape.geometry.verts
-                            if not verts or len(verts) < 3:
+                        def _ambil_bbox_dim(elem):
+                            try:
+                                shape = ifcopenshell.geom.create_shape(settings, elem)
+                                verts = shape.geometry.verts
+                                if not verts or len(verts) < 3:
+                                    return 0.0, 0.0
+                                xs = verts[0::3]
+                                ys = verts[1::3]
+                                zs = verts[2::3]
+                                dims = sorted([
+                                    (max(xs) - min(xs)) * 1000.0,
+                                    (max(ys) - min(ys)) * 1000.0,
+                                    (max(zs) - min(zs)) * 1000.0,
+                                ], reverse=True)
+                                return round(dims[0], 1), round(dims[1], 1)
+                            except Exception:
                                 return 0.0, 0.0
-                            xs = verts[0::3]
-                            ys = verts[1::3]
-                            zs = verts[2::3]
-                            dims = sorted([
-                                (max(xs) - min(xs)) * 1000.0,
-                                (max(ys) - min(ys)) * 1000.0,
-                                (max(zs) - min(zs)) * 1000.0,
-                            ], reverse=True)
-                            return round(dims[0], 1), round(dims[1], 1)
-                        except Exception:
-                            return 0.0, 0.0
 
-                    rows_ifc = []
-                    target_types = ("IfcBeam", "IfcColumn", "IfcPlate", "IfcMember")
-                    for el in model.by_type("IfcElement"):
-                        if not any(el.is_a(t) for t in target_types):
-                            continue
-                        name = el.Name or ""
-                        obj_type = el.ObjectType or ""
-                        grade = _ambil_grade(el)
-                        length_mm, width_mm = _ambil_dimensi_qto(el)
-                        sumber_dim = "Qto"
+                        rows_ifc = []
+                        target_types = ("IfcBeam", "IfcColumn", "IfcPlate", "IfcMember")
+                        for el in model.by_type("IfcElement"):
+                            if not any(el.is_a(t) for t in target_types):
+                                continue
+                            name = el.Name or ""
+                            obj_type = el.ObjectType or ""
+                            grade = _ambil_grade(el)
+                            length_mm, width_mm = _ambil_dimensi_qto(el)
+                            sumber_dim = "Qto"
 
-                        if length_mm <= 0:
-                            bb_l, bb_w = _ambil_bbox_dim(el)
-                            if bb_l > 0:
-                                length_mm = bb_l
-                                if el.is_a("IfcPlate") and width_mm <= 0:
-                                    width_mm = bb_w
-                                sumber_dim = "BBox"
+                            if length_mm <= 0:
+                                bb_l, bb_w = _ambil_bbox_dim(el)
+                                if bb_l > 0:
+                                    length_mm = bb_l
+                                    if el.is_a("IfcPlate") and width_mm <= 0:
+                                        width_mm = bb_w
+                                    sumber_dim = "BBox"
 
-                        raw_code = obj_type if obj_type else name
-                        spec_pl = parse_plate_spec(raw_code) or parse_plate_spec(name)
-                        is_plate = el.is_a("IfcPlate") or (spec_pl is not None)
+                            raw_code = obj_type if obj_type else name
+                            spec_pl = parse_plate_spec(raw_code) or parse_plate_spec(name)
+                            is_plate = el.is_a("IfcPlate") or (spec_pl is not None)
 
-                        if spec_pl:
-                            tebal_pl, lebar_pl = spec_pl
-                            code_ifc = f"PL{tebal_pl}"
-                            if width_mm <= 0:
-                                width_mm = lebar_pl
-                        else:
-                            code_ifc = raw_code
+                            if spec_pl:
+                                tebal_pl, lebar_pl = spec_pl
+                                code_ifc = f"PL{tebal_pl}"
+                                if width_mm <= 0:
+                                    width_mm = lebar_pl
+                            else:
+                                code_ifc = raw_code
 
-                        if is_plate and length_mm <= 0 and width_mm > 0:
-                            length_mm = width_mm
+                            if is_plate and length_mm <= 0 and width_mm > 0:
+                                length_mm = width_mm
 
-                        rows_ifc.append({
-                            "Reff Dwg": el.Tag or el.GlobalId[:8],
-                            "Code / Keyword": code_ifc,
-                            "Grade": grade,
-                            "Mode": "2D" if is_plate else "1D",
-                            "Length (mm)": length_mm,
-                            "Width (mm)": width_mm if is_plate else 0.0,
-                            "Qty": 1,
-                            "Stok Length (mm)": 0.0,
-                            "Stok Width (mm)": 0.0,
-                            "Remarks": f"{el.is_a()} | {name} | dim:{sumber_dim}",
-                        })
+                            rows_ifc.append({
+                                "Reff Dwg": el.Tag or el.GlobalId[:8],
+                                "Code / Keyword": code_ifc,
+                                "Grade": grade,
+                                "Mode": "2D" if is_plate else "1D",
+                                "Length (mm)": length_mm,
+                                "Width (mm)": width_mm if is_plate else 0.0,
+                                "Qty": 1,
+                                "Stok Length (mm)": 0.0,
+                                "Stok Width (mm)": 0.0,
+                                "Remarks": f"{el.is_a()} | {name} | dim:{sumber_dim}",
+                            })
 
-                    st.session_state["ai_mto_df"] = pd.DataFrame(rows_ifc)
-                    st.success(f"Berhasil membaca **{len(rows_ifc)} elemen** dari model IFC.")
-                except Exception as e:
-                    st.error(f"Gagal membaca IFC: {e}")
+                        st.session_state["ai_mto_df"] = pd.DataFrame(rows_ifc)
+                        st.success(f"Berhasil membaca **{len(rows_ifc)} elemen** dari model IFC.")
+                    except Exception as e:
+                        st.error(f"Gagal membaca IFC: {e}")
 
         elif ext in ["csv", "xlsx", "xls"]:
             df_in = pd.read_csv(uploaded_ai) if ext == "csv" else pd.read_excel(uploaded_ai)
             st.dataframe(df_in.head(20), use_container_width=True, hide_index=True)
-            st.info("File tabel terbaca. Kalau formatnya sesuai BOM EMI, langsung proses di **Tab 3**.")
+            st.info("File tabel terbaca. Kalau formatnya sesuai BOM EMI, langsung proses di **Modul 3 (Sync BOM)**.")
 
     if "ai_mto_df" in st.session_state and not st.session_state["ai_mto_df"].empty:
         st.subheader("Preview Hasil Ekstraksi (Silakan Edit Jika Perlu)")
@@ -1449,6 +1672,6 @@ Setiap objek wajib punya key:
             hide_index=True,
             key="editor_ai_mto",
         )
-        if st.button("➡️ Kirim Hasil ke Tab 1 (Input MTO)", type="primary"):
+        if st.button("➡️ Kirim Hasil ke Modul 1 (Input MTO)", type="primary"):
             st.session_state["mto_df"] = edited_ai
-            st.success("Berhasil dikirim! Silakan buka **Tab 1** atau langsung klik Proses di **Tab 2**.")
+            st.success("Berhasil dikirim! Buka **Modul 1 (Input MTO)** atau langsung **Modul 2 (Nesting & MR)**.")
