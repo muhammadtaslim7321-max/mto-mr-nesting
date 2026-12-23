@@ -1218,7 +1218,7 @@ elif active == "ai":
                 if resp is None:
                     raise last_err
 
-                raw_txt = (
+              raw_txt = (
                     (resp.text or "")
                     .strip()
                     .removeprefix("```json")
@@ -1226,7 +1226,25 @@ elif active == "ai":
                     .removesuffix("```")
                     .strip()
                 )
-                df_ai = pd.DataFrame(json.loads(raw_txt))
+                if not raw_txt:
+                    raise ValueError("Respons AI kosong. Coba konversi 1 halaman PDF ke PNG/JPG.")
+
+                start_idx, end_idx = raw_txt.find("["), raw_txt.rfind("]")
+                if start_idx != -1 and end_idx != -1 and end_idx >= start_idx:
+                    raw_txt = raw_txt[start_idx : end_idx + 1]
+
+                try:
+                    parsed = json.loads(raw_txt)
+                except Exception as parse_err:
+                    st.expander("Lihat respons mentah AI").code(resp.text or "")
+                    raise ValueError(f"Output AI bukan JSON valid: {parse_err}") from parse_err
+
+                if isinstance(parsed, dict):
+                    parsed = parsed.get("items") or parsed.get("mto") or [parsed]
+                df_ai = pd.DataFrame(parsed)
+                for col in ["Reff Dwg", "Code / Keyword", "Grade", "Mode", "Length (mm)", "Width (mm)", "Qty", "Remarks"]:
+                    if col not in df_ai.columns:
+                        df_ai[col] = ""
                 df_ai["Stok Length (mm)"] = 0.0
                 df_ai["Stok Width (mm)"] = 0.0
                 st.session_state["ai_mto_df"] = df_ai
