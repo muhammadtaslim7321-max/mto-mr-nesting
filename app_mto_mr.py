@@ -1002,7 +1002,7 @@ st.markdown("""
     <div style="font-size:0.8rem; letter-spacing:1.5px; color:#c8dfe9;">
         MATERIAL CONTROL &nbsp;|&nbsp; NESTING &nbsp;|&nbsp; SUBCON EXIM
     </div>
-    <div class="brand-badge">PT EPITERMA MAS INDONESIA</div>
+    <div class="brand-badge">CREATED BY MUHAMMAD TASLIM</div>
 </div>
 """, unsafe_allow_html=True)
 
