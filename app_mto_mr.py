@@ -12,223 +12,219 @@ st.set_page_config(page_title="Material Backbone — MTO & Nesting Tool", layout
 
 
 # =========================================================
-# TEMA UI: ARCHEVO — CHARCOAL & WARM SAND
+# TEMA UI: LAVILLA — TROPICAL GREENERY & MODERN ARCHITECTURAL
 # =========================================================
 if "active_page" not in st.session_state:
     st.session_state["active_page"] = "home"
 
 st.markdown("""
 <style>
-    /* Latar belakang editorial charcoal-obsidian */
+    /* Background penghijauan tropis dengan overlay gelap tipis agar teks tetap kontras */
     .stApp {
         background:
-            radial-gradient(circle at 82% 22%, rgba(201, 176, 146, 0.12) 0%, rgba(18, 18, 17, 0.0) 48%),
-            linear-gradient(180deg, #111110 0%, #171614 52%, #0e0e0d 100%);
-        color: #f4f1ec;
+            linear-gradient(180deg, rgba(16, 26, 20, 0.72) 0%, rgba(18, 28, 22, 0.64) 48%, rgba(12, 20, 15, 0.86) 100%),
+            url("https://images.unsplash.com/photo-1518531933037-91b2f5f229cc?auto=format&fit=crop&w=1920&q=80");
+        background-size: cover;
+        background-position: center;
+        background-attachment: fixed;
+        color: #f4f7f2;
     }
     header[data-testid="stHeader"] {
-        background: rgba(17, 16, 14, 0.9);
-        border-bottom: 1px solid rgba(244, 241, 236, 0.12);
+        background: rgba(14, 23, 17, 0.78);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(8px);
     }
 
     /* Top navbar minimalis */
-    .top-nav {
+    .brand-badge {
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        background: rgba(20, 32, 24, 0.55);
+        backdrop-filter: blur(6px);
+        padding: 5px 14px;
+        font-size: 0.72rem;
+        letter-spacing: 1.5px;
+        color: #eef4ec;
+        text-transform: uppercase;
+    }
+
+    /* Hero LAVILLA style: judul besar kiri + 4 statistik kanan */
+    .hero-panel {
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background:
+            linear-gradient(180deg, rgba(15, 24, 18, 0.25) 0%, rgba(12, 20, 15, 0.78) 100%),
+            url("https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1600&q=80");
+        background-size: cover;
+        background-position: center;
+        padding: 160px 36px 32px 36px;
+        margin-bottom: 24px;
         display: flex;
         justify-content: space-between;
-        align-items: center;
-        gap: 16px;
-        padding: 12px 24px;
-        border-bottom: 1px solid rgba(244, 241, 236, 0.14);
-        margin-bottom: 22px;
-        background: rgba(18, 17, 15, 0.78);
-        backdrop-filter: blur(8px);
+        align-items: flex-end;
         flex-wrap: wrap;
+        gap: 24px;
     }
-    .brand-logo {
-        font-family: Georgia, "Times New Roman", serif;
-        font-size: 1.25rem;
-        font-weight: 600;
-        letter-spacing: 3px;
-        color: #f4f1ec;
-    }
-    .brand-badge {
-        border: 1px solid rgba(201, 176, 146, 0.55);
-        padding: 5px 13px;
-        font-size: 0.72rem;
-        letter-spacing: 1.4px;
-        color: #e6d7c3;
-        text-transform: uppercase;
-    }
-
-    /* Hero split editorial */
-    .hero-panel {
-        border: 1px solid rgba(244, 241, 236, 0.14);
-        background: linear-gradient(135deg, rgba(28, 26, 23, 0.92) 0%, rgba(16, 15, 14, 0.96) 100%);
-        padding: 44px 36px;
-        margin-bottom: 26px;
-    }
-    .hero-kicker {
-        font-size: 0.74rem;
-        letter-spacing: 3px;
-        text-transform: uppercase;
-        color: #c9b092;
-        margin-bottom: 14px;
+    .hero-left {
+        max-width: 520px;
     }
     .hero-title {
-        font-family: Georgia, "Times New Roman", serif;
-        font-size: 3rem;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 3.4rem;
         font-weight: 400;
-        line-height: 1.12;
-        color: #f5f2ed;
-        margin: 0 0 16px 0;
+        letter-spacing: 4px;
+        line-height: 1.02;
+        color: #ffffff;
+        margin: 0 0 8px 0;
+        text-transform: uppercase;
     }
-    .hero-title em {
-        color: #d8c3a8;
-        font-style: italic;
-    }
-    .hero-copy {
-        font-size: 0.95rem;
-        line-height: 1.65;
-        color: #b7b0a6;
-        max-width: 560px;
-        margin-bottom: 24px;
+    .hero-sub {
+        font-size: 1rem;
+        letter-spacing: 0.8px;
+        color: #e4ede1;
+        margin: 0;
     }
     .hero-stat-row {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        border-top: 1px solid rgba(244, 241, 236, 0.14);
-        margin-top: 26px;
-        padding-top: 20px;
-        gap: 16px;
+        display: flex;
+        gap: 28px;
+        flex-wrap: wrap;
+        border-bottom: 2px solid rgba(255, 255, 255, 0.75);
+        padding-bottom: 10px;
     }
     .hero-stat-num {
-        font-family: Georgia, "Times New Roman", serif;
-        font-size: 1.65rem;
-        color: #f4f1ec;
+        font-size: 1.6rem;
+        font-weight: 600;
+        color: #ffffff;
+        line-height: 1.1;
     }
     .hero-stat-lbl {
-        font-size: 0.7rem;
-        letter-spacing: 1.6px;
+        font-size: 0.72rem;
+        letter-spacing: 1px;
+        color: #d6e2d2;
         text-transform: uppercase;
-        color: #9f988e;
     }
 
-    /* Kartu modul editorial */
+    /* Kartu modul glass-greenery */
     .mod-card {
-        border: 1px solid rgba(244, 241, 236, 0.14);
-        background: rgba(24, 22, 20, 0.86);
-        padding: 22px;
-        min-height: 158px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(18, 29, 22, 0.72);
+        backdrop-filter: blur(8px);
+        padding: 20px;
+        min-height: 148px;
         margin-bottom: 10px;
-        transition: border-color 0.22s ease, transform 0.22s ease;
+        transition: border-color 0.22s ease, transform 0.22s ease, background 0.22s ease;
     }
     .mod-card:hover {
-        border-color: rgba(201, 176, 146, 0.75);
+        border-color: #9ec096;
+        background: rgba(24, 39, 29, 0.84);
         transform: translateY(-3px);
     }
     .mod-num {
-        font-size: 0.72rem;
-        letter-spacing: 2.2px;
-        color: #c9b092;
-        margin-bottom: 8px;
+        font-size: 0.7rem;
+        letter-spacing: 2px;
+        color: #a9c8a1;
+        margin-bottom: 6px;
+        text-transform: uppercase;
     }
     .mod-title {
-        font-family: Georgia, "Times New Roman", serif;
-        font-size: 1.28rem;
-        color: #f4f1ec;
-        margin-bottom: 8px;
+        font-size: 1.18rem;
+        font-weight: 600;
+        color: #f4f7f2;
+        margin-bottom: 6px;
+        letter-spacing: 0.4px;
     }
     .mod-desc {
-        font-size: 0.84rem;
-        line-height: 1.5;
-        color: #a8a29a;
+        font-size: 0.83rem;
+        line-height: 1.48;
+        color: #d0dbd0;
     }
 
-    /* Header modul */
+    /* Header di dalam modul */
     .module-header {
-        background: linear-gradient(90deg, rgba(36, 33, 29, 0.94) 0%, rgba(20, 19, 17, 0.8) 100%);
-        border-left: 3px solid #c9b092;
-        border-top: 1px solid rgba(244, 241, 236, 0.12);
-        border-right: 1px solid rgba(244, 241, 236, 0.12);
-        border-bottom: 1px solid rgba(244, 241, 236, 0.12);
+        background: rgba(18, 30, 22, 0.8);
+        backdrop-filter: blur(8px);
+        border-left: 4px solid #9ec096;
+        border-top: 1px solid rgba(255, 255, 255, 0.16);
+        border-right: 1px solid rgba(255, 255, 255, 0.14);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
         padding: 16px 22px;
         margin-bottom: 18px;
     }
     .module-header h3 {
         margin: 0 0 4px 0;
-        font-family: Georgia, "Times New Roman", serif;
-        font-weight: 500;
-        color: #f4f1ec;
+        font-weight: 600;
+        color: #f4f7f2;
+        letter-spacing: 0.6px;
     }
     .module-kicker {
         font-size: 0.72rem;
-        letter-spacing: 2.4px;
+        letter-spacing: 2.2px;
         text-transform: uppercase;
-        color: #c9b092;
+        color: #a9c8a1;
         margin-bottom: 4px;
     }
 
     div[data-testid="stExpander"],
     div[data-testid="stForm"],
     div[data-testid="stMetric"] {
-        background: rgba(22, 20, 18, 0.85);
-        border: 1px solid rgba(244, 241, 236, 0.14);
+        background: rgba(16, 27, 20, 0.78);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.18);
         border-radius: 0px;
     }
     div[data-testid="stMetric"] {
         padding: 12px 16px;
     }
     div[data-testid="stDataFrame"] {
-        border: 1px solid rgba(201, 176, 146, 0.45);
+        border: 1px solid rgba(158, 192, 150, 0.55);
         border-radius: 0px;
     }
     div[data-testid="stFileUploader"] > section {
-        background: rgba(26, 24, 21, 0.78);
-        border: 1px dashed rgba(201, 176, 146, 0.5);
+        background: rgba(18, 30, 22, 0.72);
+        border: 1px dashed rgba(158, 192, 150, 0.65);
         border-radius: 0px;
     }
 
-    /* Tombol sand / outline */
+    /* Tombol ala glass architectural */
     div.stButton > button, div.stDownloadButton > button, div[data-testid="stFormSubmitButton"] > button {
-        background: rgba(24, 22, 20, 0.85);
-        color: #f4f1ec;
-        border: 1px solid rgba(201, 176, 146, 0.75);
+        background: rgba(20, 34, 24, 0.72);
+        backdrop-filter: blur(6px);
+        color: #f4f7f2;
+        border: 1px solid rgba(255, 255, 255, 0.55);
         border-radius: 0px;
-        padding: 0.44rem 1.2rem;
-        font-size: 0.76rem;
+        padding: 0.44rem 1.15rem;
+        font-size: 0.75rem;
         font-weight: 600;
-        letter-spacing: 1.5px;
+        letter-spacing: 1.4px;
         text-transform: uppercase;
         transition: all 0.2s ease;
     }
     div.stButton > button:hover, div.stDownloadButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {
-        background: #c9b092;
-        color: #121110;
-        border-color: #c9b092;
+        background: #9ec096;
+        color: #101b14;
+        border-color: #9ec096;
     }
 
-    /* Kontras teks & input */
+    /* Kontras label & input */
     label, .stMarkdown, .stCaption, [data-testid="stWidgetLabel"] p {
-        color: #ede8e0 !important;
+        color: #f0f5ee !important;
     }
     input[type="text"], input[type="number"], input[type="password"], textarea {
-        color: #161513 !important;
-        background-color: #f5f2ed !important;
+        color: #121c15 !important;
+        background-color: #f4f7f2 !important;
     }
     [data-testid="stExpander"] > details > summary {
-        background-color: #1b1917 !important;
-        color: #f4f1ec !important;
+        background-color: rgba(15, 25, 18, 0.92) !important;
+        color: #f4f7f2 !important;
     }
     code {
-        background-color: rgba(201, 176, 146, 0.16) !important;
-        color: #e6d2b8 !important;
-        border: 1px solid rgba(201, 176, 146, 0.35) !important;
+        background-color: rgba(158, 192, 150, 0.2) !important;
+        color: #d7ebd2 !important;
+        border: 1px solid rgba(158, 192, 150, 0.45) !important;
     }
 
-    /* Bingkai editor MTO menyatu dengan palet warm sand */
+    /* Bingkai editor MTO */
     [data-testid="stDataEditor"] {
-        background-color: #f5f2ed !important;
-        border: 2px solid #c9b092 !important;
+        background-color: #f4f7f2 !important;
+        border: 2px solid #9ec096 !important;
         border-radius: 0px !important;
     }
     [data-testid="stDataEditor"]::after {
@@ -236,12 +232,12 @@ st.markdown("""
     }
 
     .footer-box {
-        margin-top: 44px;
+        margin-top: 40px;
         padding: 18px 8px 6px 8px;
-        border-top: 1px solid rgba(244, 241, 236, 0.14);
+        border-top: 1px solid rgba(255, 255, 255, 0.18);
         text-align: center;
         font-size: 0.76rem;
-        color: #9b948b;
+        color: #cbd8c9;
         letter-spacing: 0.8px;
     }
 </style>
@@ -249,7 +245,7 @@ st.markdown("""
 
 
 def render_module_header(kicker, title, subtitle=""):
-    sub_html = f'<div style="font-size:0.86rem;color:#bfb8ae;">{subtitle}</div>' if subtitle else ""
+    sub_html = f'<div style="font-size:0.86rem;color:#d0dbd0;">{subtitle}</div>' if subtitle else ""
     st.markdown(f"""
     <div class="module-header">
         <div class="module-kicker">{kicker}</div>
@@ -860,12 +856,12 @@ def buat_excel_grating(df_grating):
 
 
 # =========================================================
-# BAGIAN 2: NAVBAR, BERANDA ARCHEVO & PENGATURAN
+# BAGIAN 2: NAVBAR & PENGATURAN
 # =========================================================
 
 nav_cols = st.columns([1.4, 1, 1, 1, 1, 1.2, 1.8])
 with nav_cols[0]:
-    if st.button("ARCHEVO · MTO", key="nav_home", use_container_width=True):
+    if st.button("LAVILLA · MTO", key="nav_home", use_container_width=True):
         st.session_state["active_page"] = "home"
         st.rerun()
 with nav_cols[1]:
@@ -952,11 +948,9 @@ active = st.session_state["active_page"]
 if active == "home":
     st.markdown("""
     <div class="hero-panel">
-        <div class="hero-kicker">Steel Fabrication &bull; Material Control &bull; Subcon Exim</div>
-        <h1 class="hero-title">Material Backbone<br>that <em>scales</em> precision.</h1>
-        <div class="hero-copy">
-            Alur kerja terpadu untuk input MTO, optimasi 1D/2D cutting list, rekonsiliasi BOM vs MR,
-            dokumen kawasan berikat, serta ekstraksi IFC/PDF dengan ketelitian kontrol dokumen.
+        <div class="hero-left">
+            <h1 class="hero-title">MATERIAL<br>BACKBONE</h1>
+            <p class="hero-sub">MTO &bull; 1D/2D Nesting &bull; BOM Sync &bull; Subcon Exim</p>
         </div>
         <div class="hero-stat-row">
             <div><div class="hero-stat-num">05</div><div class="hero-stat-lbl">Core Modules</div></div>
@@ -968,12 +962,11 @@ if active == "home":
     """, unsafe_allow_html=True)
 
     c1, c2, c3 = st.columns(3)
-    cards = [
+    for num, title, desc, target, col in [
         ("01", "Input MTO", "Bulk replace, merge baris identik, dan edit langsung tabel MTO.", "mto", c1),
         ("02", "Nesting & MR", "Hitung kebutuhan batang/plat, cutting list, dan rekap siap copy.", "nesting", c2),
         ("03", "Sync BOM", "Pisahkan Non-Grating vs Grating Vendor & rekonsiliasi MR lama.", "bom", c3),
-    ]
-    for num, title, desc, target, col in cards:
+    ]:
         with col:
             st.markdown(f'<div class="mod-card"><div class="mod-num">MODUL {num}</div><div class="mod-title">{title}</div><div class="mod-desc">{desc}</div></div>', unsafe_allow_html=True)
             if st.button(f"BUKA {title.upper()}", key=f"go_{target}", use_container_width=True):
@@ -992,7 +985,7 @@ if active == "home":
                 st.session_state["active_page"] = target
                 st.rerun()
 
-    st.markdown('<div class="footer-box">Material Backbone &bull; Archevo Warm Charcoal Theme</div>', unsafe_allow_html=True)
+    st.markdown('<div class="footer-box">Material Backbone &bull; Tropical Greenery Theme</div>', unsafe_allow_html=True)
 
 elif active == "mto":
     render_module_header("MODUL 01", "1. Input MTO", "Copy-paste langsung dari Excel, atau tarik otomatis dari Modul 3 (Sync BOM) / Modul 5 (AI Reader).")
@@ -1185,7 +1178,7 @@ elif active == "ai":
             df_ai["Stok Width (mm)"] = 0.0
             st.session_state["ai_mto_df"] = df_ai
         elif ext == "ifc" and st.button("📐 Ekstrak Data dari File IFC", type="primary"):
-            import ifcopenshell, ifcopenshell.geom, ifcopenshell.util.element, ifcopenshell.util.unit
+            import ifcopenshell
             with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
                 tmp.write(uploaded_ai.read())
                 tmp_path = tmp.name
