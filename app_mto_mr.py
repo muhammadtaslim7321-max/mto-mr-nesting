@@ -1165,18 +1165,57 @@ elif active == "ai":
     uploaded_ai = st.file_uploader("Upload File Gambar Kerja / Model / Export", type=["pdf", "png", "jpg", "jpeg", "ifc", "csv", "xlsx", "xls"], key="ai_multi_uploader")
     if uploaded_ai is not None:
         ext = uploaded_ai.name.split(".")[-1].lower()
-        if ext in ["pdf", "png", "jpg", "jpeg"] and api_key and st.button("🤖 Analisa Gambar dengan AI", type="primary"):
-            from google import genai
-            from google.genai import types
-            client = genai.Client(api_key=api_key)
-            mime_map = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
-            prompt = 'Ekstrak MTO ke JSON array murni dengan key: Reff Dwg, Code / Keyword, Grade, Mode, Length (mm), Width (mm), Qty, Remarks.'
-            resp = client.models.generate_content(model="gemini-2.5-flash-lite", contents=[types.Part.from_bytes(data=uploaded_ai.read(), mime_type=mime_map[ext]), prompt])
-            raw_txt = resp.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-            df_ai = pd.DataFrame(json.loads(raw_txt))
-            df_ai["Stok Length (mm)"] = 0.0
-            df_ai["Stok Width (mm)"] = 0.0
-            st.session_state["ai_mto_df"] = df_ai
+       if ext in ["pdf", "png", "jpg", "jpeg"] and api_key and st.button("🤖 Analisa Gambar dengan AI", type="primary"):
+            try:
+                from google import genai
+                from google.genai import types
+
+                client = genai.Client(api_key=api_key)
+                mime_map = {
+                    "pdf": "application/pdf",
+                    "png": "image/png",
+                    "jpg": "image/jpeg",
+                    "jpeg": "image/jpeg",
+                }
+                file_bytes = uploaded_ai.getvalue()
+                prompt = (
+                    "Ekstrak MTO ke JSON array murni dengan key: "
+                    "Reff Dwg, Code / Keyword, Grade, Mode, Length (mm), Width (mm), Qty, Remarks."
+                )
+
+                resp = None
+                last_err = None
+                for model_name in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+                    try:
+                        resp = client.models.generate_content(
+                            model=model_name,
+                            contents=[
+                                types.Part.from_bytes(data=file_bytes, mime_type=mime_map[ext]),
+                                prompt,
+                            ],
+                        )
+                        break
+                    except Exception as err:
+                        last_err = err
+
+                if resp is None:
+                    raise last_err
+
+                raw_txt = (
+                    (resp.text or "")
+                    .strip()
+                    .removeprefix("```json")
+                    .removeprefix("```")
+                    .removesuffix("```")
+                    .strip()
+                )
+                df_ai = pd.DataFrame(json.loads(raw_txt))
+                df_ai["Stok Length (mm)"] = 0.0
+                df_ai["Stok Width (mm)"] = 0.0
+                st.session_state["ai_mto_df"] = df_ai
+                st.success(f"Berhasil mengekstrak {len(df_ai)} baris MTO.")
+            except Exception as e:
+                st.error(f"Gagal memanggil Gemini API: {type(e).__name__}: {e}")
         elif ext == "ifc" and st.button("📐 Ekstrak Data dari File IFC", type="primary"):
             import ifcopenshell
             with tempfile.NamedTemporaryFile(delete=False, suffix=".ifc") as tmp:
